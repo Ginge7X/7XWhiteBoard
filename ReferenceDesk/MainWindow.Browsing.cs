@@ -84,13 +84,13 @@ public sealed partial class MainWindow
     }
     void SetPathLinks(Asset asset)
     {
-        pathLinks.Children.Clear(); AddPath("保存路径", store.PathFor(asset)); AddPath("原始路径", asset.OriginalPath.Length > 0 ? asset.OriginalPath : asset.Linked ? store.PathFor(asset) : "");
+        pathLinks.Children.Clear(); AddPath("保存路径", store.PathFor(asset)); AddPath("原始路径", asset.OriginalPath.Length > 0 ? asset.OriginalPath : asset.Linked ? store.PathFor(asset) : "",asset.Generated?"粘贴或拼图生成，无原始文件":"旧版未记录");
     }
-    void AddPath(string label, string path)
+    void AddPath(string label, string path, string emptyText="旧版未记录")
     {
         pathLinks.Children.Add(new TextBlock { Text = label, Margin = new Thickness(8, 7, 8, 0) });
         var button = Button("", (_, _) => OpenFolder(path)); button.IsEnabled = path.Length > 0;
-        button.Content = new TextBlock { Text = path.Length > 0 ? path : "旧版未记录", TextWrapping = TextWrapping.Wrap, MaxWidth = 400 }; button.ToolTip = "打开所在文件夹并选中文件"; pathLinks.Children.Add(button);
+        button.Content = new TextBlock { Text = path.Length > 0 ? path : emptyText, TextWrapping = TextWrapping.Wrap, MaxWidth = 400 }; button.ToolTip = "打开所在文件夹并选中文件"; pathLinks.Children.Add(button);
     }
     static void OpenFolder(string path)
     {

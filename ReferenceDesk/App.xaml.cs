@@ -44,6 +44,7 @@ public partial class App : Application
                 if (store.Data.Boards[0].Items.Count == 0)
                     foreach (var asset in store.Data.Assets.Where(a => a.Name != "Offline reference").Take(5)) { int i = store.Data.Boards[0].Items.Count; store.Data.Boards[0].Items.Add(new BoardItem { AssetId = asset.Id, X = 40 + i % 3 * 310, Y = 40 + i / 3 * 350 }); }
                 var clip = store.Data.Assets.FirstOrDefault(a => a.Kind == "Video");
+                if (clip != null && !System.IO.File.Exists(store.PreviewPath(clip))) { await VideoPreview.Generate(store,clip); ColorIndex.Update(store,clip); }
                 if (clip != null && !store.Data.Boards[0].Items.Any(i => i.AssetId == clip.Id)) store.Data.Boards[0].Items.Add(new BoardItem { AssetId = clip.Id, X = 40, Y = 40, Width = 420 });
                 store.Save();
                 if (e.Args.Contains("--prepare")) { store.Dispose(); store = null; Shutdown(); return; }

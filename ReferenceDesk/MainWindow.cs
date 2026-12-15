@@ -36,7 +36,7 @@ public sealed partial class MainWindow : Window
     public MainWindow(LibraryStore store)
     {
         this.store = store;
-        Title = "ReferenceDesk · " + Path.GetFileName(store.Root) + " · 0.4.0";
+        Title = "ReferenceDesk · " + Path.GetFileName(store.Root) + " · 0.5.0";
         Width = Math.Min(1550, SystemParameters.WorkArea.Width - 40); Height = Math.Min(930, SystemParameters.WorkArea.Height - 40); MinWidth = 1050; MinHeight = 640;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var root = new DockPanel(); Content = root;
@@ -91,7 +91,7 @@ public sealed partial class MainWindow : Window
             }
             draggingAssets = true;
             if (assets.IsMouseCaptured) assets.ReleaseMouseCapture();
-            try { DragDrop.DoDragDrop(assets, new DataObject("ReferenceDesk.Assets", ids), DragDropEffects.Copy); }
+            try { DragDrop.DoDragDrop(assets, MediaTransfer.FileData(store, FindAssets(ids)), DragDropEffects.Copy); }
             finally { pendingSingleItem = null; dragSelectionSnapshot = null; draggingAssets = false; canDragAssets = false; }
         };
         listPanel.Children.Add(assets);
@@ -102,7 +102,7 @@ public sealed partial class MainWindow : Window
         boardTools.Children.Add(Button("独立悬浮", (_, _) => OpenFloating()));
         boardPanel.Children.Add(boardHost);
         var details = new StackPanel { Margin = new Thickness(10, 0, 10, 0) }; Put(detailsContainer, 6); DockPanel.SetDock(toggleDetails, Dock.Top); detailsContainer.Children.Add(toggleDetails); detailsContainer.Children.Add(new ScrollViewer { Content = details, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        details.Children.Add(Label("素材详情")); details.Children.Add(preview); details.Children.Add(keyframes); details.Children.Add(new Expander { Header = "路径与文件信息", IsExpanded = true, Content = new StackPanel { Children = { info, pathLinks } }, Margin = new Thickness(4) });
+        details.Children.Add(Label("素材详情")); details.Children.Add(preview); details.Children.Add(keyframes); details.Children.Add(detailColors); details.Children.Add(new Expander { Header = "路径与文件信息", IsExpanded = true, Content = new StackPanel { Children = { info, pathLinks } }, Margin = new Thickness(4) });
         details.Children.Add(Button("打开 / 播放", (_, _) => { if (selectedAsset != null) new MediaWindow(store, selectedAsset).Show(); }));
         var metadata = new StackPanel(); details.Children.Add(new Expander { Header = "编辑名称、分类与标签", IsExpanded = true, Content = metadata, Margin = new Thickness(4, 10, 4, 4) }); metadata.Children.Add(Label("名称")); metadata.Children.Add(name); metadata.Children.Add(Label("分类")); metadata.Children.Add(category);
         metadata.Children.Add(Label("标签（下拉多选）")); metadata.Children.Add(tagPicker); metadata.Children.Add(Label("备注"));
@@ -188,6 +188,7 @@ public sealed partial class MainWindow : Window
     void ShowDetails(Asset asset)
     {
         selectedAsset = asset;
+        ShowColorDetails(asset);
         name.Text = asset.Name; category.Text = asset.Category; tags.Text = asset.Tags; notes.Text = asset.Notes; favorite.IsChecked = asset.Favorite;
         info.Text = $"{MediaKind.Of(asset)} · {asset.Size / 1024.0:N0} KB\n分类：{(asset.Category.Length > 0 ? asset.Category : "未分类")}\n标签：{asset.Tags}\n颜色：{string.Join("、", asset.Colors)}" + (asset.PreviewError.Length > 0 ? "\n" + asset.PreviewError : "");
         SetPathLinks(asset); tagPicker.Set(AllTags(), asset.Tags);
@@ -290,7 +291,7 @@ public sealed partial class MainWindow : Window
     {
         using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("ReferenceDesk.THIRD-PARTY-NOTICES.txt");
         using var reader = new StreamReader(stream!);
-        var text = "ReferenceDesk 0.4.0 · Windows x64\n本地参考素材库与悬浮白板\n\n第三方组件许可\n\n" + reader.ReadToEnd();
+        var text = "ReferenceDesk 0.5.0 · Windows x64\n本地参考素材库与悬浮白板\n\n第三方组件许可\n\n" + reader.ReadToEnd();
         new Window { Owner = this, Title = "关于 ReferenceDesk · 开源许可", Width = 760, Height = 580, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new TextBox { Text = text, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(16) } }.ShowDialog();
     }

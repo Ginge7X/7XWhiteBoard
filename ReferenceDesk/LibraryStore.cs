@@ -6,6 +6,8 @@ using System.Windows.Media.Imaging;
 namespace ReferenceDesk;
 public sealed class Asset
 {
+    public bool Generated { get; set; }
+    public List<string> DominantColors { get; set; } = [];
     public string OriginalPath { get; set; } = "";
     public List<string> Colors { get; set; } = [];
     public DateTime? DeletedAt { get; set; }
@@ -25,6 +27,12 @@ public sealed class Asset
 }
 public sealed class BoardItem
 {
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Text { get; set; } = "";
+    public bool IsText { get; set; }
+    public double FontSize { get; set; } = 28;
+    public string TextColor { get; set; } = "#E6E9E3";
+    public string BackgroundColor { get; set; } = "Transparent";
     [System.Text.Json.Serialization.JsonIgnore]
     public PlaybackSession Playback { get; } = new();
     public string AssetId { get; set; } = "";
@@ -43,7 +51,7 @@ public sealed class Board
 }
 public sealed class LibraryData
 {
-    public int Version { get; set; } = 4;
+    public int Version { get; set; } = 5;
     public string StorageMode { get; set; } = "Copy";
     public List<Asset> Assets { get; set; } = [];
     public List<string> Categories { get; set; } = [];
@@ -57,7 +65,11 @@ public sealed class LibraryStore : IDisposable
     public static readonly string[] Extensions = [".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff", ".webp", ".avif", ".heic", ..VideoExtensions];
     readonly ILibraryRepository repository;
     readonly FileStream libraryLock;
+    readonly Dictionary<string, BoardHistory> histories = [];
+    public BoardHistory History(Board board) { if (!histories.TryGetValue(board.Id, out var history)) histories[board.Id] = history = new(board); return history; }
     public event Action<object?>? BoardChanged;
+    public event Action? AssetsChanged;
+    public void NotifyAssetsChanged() => AssetsChanged?.Invoke();
     public void NotifyBoardChanged(object? sender) => BoardChanged?.Invoke(sender);
     public string Root { get; }
     public LibraryData Data { get; private set; }
@@ -71,7 +83,7 @@ public sealed class LibraryStore : IDisposable
         catch (IOException) { throw new IOException("这个素材库已被另一个程序实例打开，请先关闭它。"); }
         repository = new JsonLibraryRepository(Root);
         try { Data = repository.Load(); } catch { libraryLock.Dispose(); throw; }
-        if (Data.Version < 4 && System.IO.File.Exists(Path.Combine(Root, "library.json")))
+        if (Data.Version < 5 && System.IO.File.Exists(Path.Combine(Root, "library.json")))
         {
             try
             {
@@ -81,7 +93,7 @@ public sealed class LibraryStore : IDisposable
             catch { libraryLock.Dispose(); throw; }
         }
         if (!System.IO.File.Exists(Path.Combine(Root, "library.json"))) Data.StorageMode = mode;
-        Data.Version = 4;
+        Data.Version = 5;
         if (Data.Boards.Count == 0) Data.Boards.Add(new());
     }
     public void Save()

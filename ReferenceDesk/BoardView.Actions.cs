@@ -1,0 +1,116 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+namespace ReferenceDesk;
+public sealed partial class BoardView
+{
+    readonly Button undo = new() { Content="↶ 上一步", ToolTip="撤销 Ctrl+Z" }, redo = new() { Content="↷ 下一步", ToolTip="重做 Ctrl+Y / Ctrl+Shift+Z" };
+    Point contextPoint;
+    void ConfigureActions(WrapPanel bar)
+    {
+        bar.Children.Insert(0,undo);bar.Children.Insert(1,redo);undo.Click+=(_,_)=>Undo();redo.Click+=(_,_)=>Redo();
+        var export=MainWindow.Button("拖出文件",(_,_)=>{});export.ToolTip="按住并拖到微信或支持文件的应用（实际原文件）";
+        Point dragPoint=new();export.PreviewMouseLeftButtonDown+=(_,e)=>dragPoint=e.GetPosition(export);
+        export.MouseMove+=(_,e)=>{if(e.LeftButton==MouseButtonState.Pressed&&(e.GetPosition(export)-dragPoint).Length>6)DragFiles(export);};bar.Children.Add(export);
+        viewport.PreviewMouseRightButtonDown+=(_,_)=>contextPoint=Mouse.GetPosition(canvas);
+        PreviewKeyDown+=async(_,e)=>
+        {
+            if(Keyboard.FocusedElement is TextBoxBase)return;
+            bool ctrl=Keyboard.Modifiers.HasFlag(ModifierKeys.Control);if(!ctrl)return;
+            if(e.Key==Key.Z){if(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))Redo();else Undo();e.Handled=true;}
+            if(e.Key==Key.Y){Redo();e.Handled=true;}
+            if(e.Key==Key.C){e.Handled=true;CopySelection();}
+            if(e.Key==Key.V){e.Handled=true;await PasteClipboard();}
+        };
+        UpdateHistoryButtons();
+    }
+    void UpdateHistoryButtons(){if(history==null)return;undo.IsEnabled=history.CanUndo;redo.IsEnabled=history.CanRedo;}
+    public void Undo(){if(history.Undo()){selected.Clear();primary=null;Reload();Changed();}}
+    public void Redo(){if(history.Redo()){selected.Clear();primary=null;Reload();Changed();}}
+    void AddOperations(ContextMenu menu)
+    {
+        menu.Items.Add(new Separator());
+        void Add(string label,Action action,bool enabled=true){var item=new MenuItem{Header=label,IsEnabled=enabled};item.Click+=(_,_)=>action();menu.Items.Add(item);}
+        Add("添加文本 / 便签…",()=>AddText(contextPoint));
+        Add("编辑文字 / 字号 / 颜色…",()=>{if(primary?.IsText==true)EditText(primary);},primary?.IsText==true);
+        Add("移除便签背景色",()=>{foreach(var i in selected.Where(i=>i.IsText))i.BackgroundColor="Transparent";Reload();Changed();},selected.Any(i=>i.IsText));
+        Add("自动紧密拼排 / 吸附在一起",()=>{BoardLayout.PackTight(Targets());Reload();Changed();},selected.Count>1);
+        Add("自动拼图为新图片（保留原项）",()=>CreateCollage(true),selected.Count>0);
+        Add("复制选中项为组合图片   Ctrl+C",CopySelection,selected.Count>0);
+        Add("复制选中原文件",()=>{try{Clipboard.SetDataObject(MediaTransfer.FileData(store,SelectedMedia()),true);}catch(Exception ex){MessageBox.Show(ex.Message);}},selected.Count>0);
+        Add("粘贴图片 / 文件   Ctrl+V",()=>_ = PasteClipboard());
+    }
+    IEnumerable<Asset> SelectedMedia()=>board.Items.Where(selected.Contains).Select(i=>store.Data.Assets.FirstOrDefault(a=>a.Id==i.AssetId)).OfType<Asset>();
+    void DragFiles(DependencyObject source)
+    {
+        var media=SelectedMedia().Where(a=>File.Exists(store.PathFor(a))).ToList();if(media.Count==0)return;
+        DragDrop.DoDragDrop(source,MediaTransfer.FileData(store,media),DragDropEffects.Copy);
+    }
+    void CopySelection()
+    {
+        if(selected.Count==0)return;
+        try{var items=Targets();var image=BoardRenderer.Render(store,items);var path=MediaTransfer.NextImagePath(Path.Combine(store.Root,"Exports"),"Reference_Selection");MediaTransfer.WritePng(image,path);MediaTransfer.CopyImage(image,path);}
+        catch(Exception ex){MessageBox.Show("复制图片失败："+ex.Message);}
+    }
+    void CreateCollage(bool pack)
+    {
+        if(selected.Count==0)return;
+        try
+        {
+            var items=Targets();var copies=System.Text.Json.JsonSerializer.Deserialize<List<BoardItem>>(System.Text.Json.JsonSerializer.Serialize(items))!;
+            if(pack)BoardLayout.PackTight(copies);
+            var image=BoardRenderer.Render(store,copies);var asset=MediaTransfer.SaveImage(store,image,"Reference_Collage");
+            var bounds=BoardGeometry.Bounds(items.Select(RectFor));AddAssets([asset.Id],new Point(bounds.X,bounds.Bottom+40));store.NotifyAssetsChanged();
+        }
+        catch(Exception ex){MessageBox.Show("拼图失败："+ex.Message);}
+    }
+    public async Task PasteClipboard()
+    {
+        try{var data=Clipboard.GetDataObject();if(data!=null)await PasteData(data,WorldCenter());}
+        catch(Exception ex){MessageBox.Show("无法读取剪贴板，请重新复制图片后再试。\n"+ex.Message);}
+    }
+    async Task PasteData(IDataObject data,Point point)
+    {
+        try
+        {
+            var ids=new List<string>();
+            if(data.GetData(DataFormats.FileDrop) is string[] files)
+            {
+                foreach(var file in files.Where(File.Exists))
+                {
+                    var asset=store.Import(file,"",out var duplicate)??duplicate;if(asset==null||asset.DeletedAt!=null)continue;
+                    ids.Add(asset.Id);if(asset.Kind=="Video"&&!File.Exists(store.PreviewPath(asset))){await VideoPreview.Generate(store,asset);ColorIndex.Update(store,asset);}
+                }
+            }
+            else
+            {
+                var bitmap=MediaTransfer.ReadImage(data);if(bitmap==null&&Clipboard.ContainsImage())bitmap=Clipboard.GetImage();
+                if(bitmap==null){MessageBox.Show("剪贴板中没有图片或图片文件。请在浏览器中选择“复制图片”，在微信中复制图片，而不是复制链接。");return;}
+                ids.Add(MediaTransfer.SaveImage(store,bitmap,"Clipboard_Image").Id);
+            }
+            if(ids.Count>0){AddAssets(ids,point);store.Save();store.NotifyAssetsChanged();}
+        }
+        catch(Exception ex){MessageBox.Show("粘贴 / 拖放失败："+ex.Message);}
+    }
+    void AddText(Point point)
+    {
+        var item=new BoardItem{IsText=true,Text="",X=point.X,Y=point.Y,Width=320,Height=170};
+        if(!TextEditor.Edit(Window.GetWindow(this),item))return;board.Items.Add(item);selected.Clear();selected.Add(item);primary=item;Reload();Changed();
+    }
+    void EditText(BoardItem item){if(TextEditor.Edit(Window.GetWindow(this),item)){Reload();Changed();}}
+    Border CreateTextNode(BoardItem item)
+    {
+        var node=new Border{BorderThickness=new Thickness(2)};var body=new Grid{ClipToBounds=true};node.Child=body;
+        var label=new TextBlock{TextWrapping=TextWrapping.Wrap,Padding=new Thickness(10),Cursor=Cursors.SizeAll};body.Children.Add(label);WireDrag(label,item,null,node);
+        AddHandle(body,item,node,ResizeEdges.Left,HorizontalAlignment.Left,VerticalAlignment.Stretch);AddHandle(body,item,node,ResizeEdges.Right,HorizontalAlignment.Right,VerticalAlignment.Stretch);AddHandle(body,item,node,ResizeEdges.Top,HorizontalAlignment.Stretch,VerticalAlignment.Top);AddHandle(body,item,node,ResizeEdges.Bottom,HorizontalAlignment.Stretch,VerticalAlignment.Bottom);
+        node.PreviewMouseRightButtonDown+=(_,_)=>Select(item,null,true,true);node.ContextMenu=Operations();node.ContextMenuOpening+=(_,_)=>node.ContextMenu=Operations();return node;
+    }
+    static void ApplyText(BoardItem item,Border node)
+    {
+        node.Background=BrushFor(item.BackgroundColor);if(node.Child is Grid body&&body.Children[0] is TextBlock label){label.Text=item.Text;label.FontSize=item.FontSize;label.Foreground=BrushFor(item.TextColor);}
+    }
+    static Brush BrushFor(string value){try{return (Brush)new BrushConverter().ConvertFromString(value)!;}catch{return Brushes.Transparent;}}
+}

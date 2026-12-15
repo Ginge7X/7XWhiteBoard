@@ -60,6 +60,22 @@ internal static class SmokeTests
             var aspect = BoardGeometry.Resize(new System.Windows.Rect(100,100,200,100), 80,0,ResizeEdges.Right,true);
             if (Math.Abs(aspect.Width / aspect.Height - 2) > .001) throw new Exception("Aspect resize failed");
             report += "\nPASS: v4 category/tag intersection, four-edge anchors, dimension/edge snapping and locked aspect.";
+            var historyBoard=new Board();historyBoard.Items.Add(new BoardItem{AssetId=asset.Id,X=-1200,Y=-400,Height=180});var originalItem=historyBoard.Items[0];var history=new BoardHistory(historyBoard);string itemId=historyBoard.Items[0].Id;
+            historyBoard.Items[0].X=-900;history.Record();historyBoard.Items.Add(new BoardItem{IsText=true,Text="Note",X=-500,Y=0,Height=150,TextColor="#123456",FontSize=36});history.Record();
+            if(!history.Undo()||historyBoard.Items.Count!=1||historyBoard.Items[0].X!=-900||!history.Undo()||historyBoard.Items[0].X!=-1200||!history.Redo()||historyBoard.Items[0].Id!=itemId)throw new Exception("Shared board history failed");
+            historyBoard.Items[0].Y=-600;history.Record();if(history.CanRedo)throw new Exception("New edit did not discard redo branch");
+            if(!ReferenceEquals(originalItem,historyBoard.Items[0]))throw new Exception("History replaced live media item / playback session");
+            var negative=BoardGeometry.Resize(new System.Windows.Rect(-300,-200,200,150),-50,-50,ResizeEdges.Left|ResizeEdges.Top,false);if(negative.X!=-350||negative.Y!=-250)throw new Exception("Negative canvas geometry clamped");
+            var packed=new List<BoardItem>{new(){AssetId=loadedAsset.Id,X=-100,Y=-50,Width=200,Height=100},new(){AssetId=loadedAsset.Id,X=500,Y=400,Width=120,Height=180}};BoardLayout.PackTight(packed);if(packed[1].X!=packed[0].X+packed[0].Width||packed[0].Height!=packed[1].Height)throw new Exception("Tight packing left gaps");
+            var collage=BoardRenderer.Render(loaded,packed);if(collage.PixelWidth<200||collage.PixelHeight<100)throw new Exception("Collage dimensions invalid");
+            var generated=MediaTransfer.SaveImage(loaded,collage,"Reference_Collage");if(generated.Linked||!File.Exists(loaded.PathFor(generated)))throw new Exception("Generated image persistence failed");
+            var formats=MediaTransfer.ImageData(collage,loaded.PathFor(generated));if(!formats.GetDataPresent("PNG")||!formats.GetDataPresent(System.Windows.DataFormats.Dib)||!formats.GetDataPresent(System.Windows.DataFormats.FileDrop)||MediaTransfer.ReadImage(formats)?.PixelWidth!=collage.PixelWidth)throw new Exception("Clipboard PNG / DIB / file formats failed");
+            var dibOnly=new System.Windows.DataObject();dibOnly.SetData(System.Windows.DataFormats.Dib,formats.GetData(System.Windows.DataFormats.Dib));if(MediaTransfer.ReadImage(dibOnly)?.PixelHeight!=collage.PixelHeight)throw new Exception("Native DIB clipboard import failed");
+            if(!MediaTransfer.FileData(loaded,[loadedAsset]).GetFileDropList().Contains(loaded.PathFor(loadedAsset)))throw new Exception("Outgoing file drag missing real path");
+            if(loadedAsset.DominantColors.Count==0||!ColorIndex.Matches(loadedAsset,"#FE0503")||ColorIndex.Matches(loadedAsset,"#0033FF"))throw new Exception("Custom palette filter failed");
+            loaded.Data.Boards[0].Items.Add(new BoardItem{IsText=true,Text="Lighting notes",FontSize=36,TextColor="#123456",BackgroundColor="Transparent",X=-900,Y=-600,Height=170});loaded.Save();
+            var savedNote=new JsonLibraryRepository(loaded.Root).Load().Boards[0].Items.Last();if(!savedNote.IsText||savedNote.Text!="Lighting notes"||savedNote.X!=-900||savedNote.FontSize!=36||savedNote.TextColor!="#123456")throw new Exception("Text note persistence failed");
+            report+="\nPASS: v5 undo/redo and branching, negative canvas, gapless packing, collage PNG, native PNG/DIB/file clipboard payloads, outward real-file data, custom color distance.";
             if (sources != null)
             {
                 int oldFailures = 0, count = 0, previewFailures = 0;
@@ -87,8 +103,7 @@ internal static class SmokeTests
                 if (panel.VerticalOffset <= 0 || panel.Children.Count >= loaded.Data.Assets.Count) throw new Exception("Tile virtualization / scrolling failed");
                 report += $"\nPASS: first scroll layout {watch.ElapsedMilliseconds} ms; {panel.Children.Count} realized / {loaded.Data.Assets.Count} items.";
             }
-            main.Close();
-            var board = new BoardWindow(loaded, loaded.Data.Boards[0]); board.Show(); board.Close();
+            var board = new BoardWindow(loaded, loaded.Data.Boards[0]); board.Show();var sharedHistory=loaded.History(board.View.Board);double beforeX=board.View.Board.Items[0].X;board.View.Board.Items[0].X=-222;sharedHistory.Record();loaded.NotifyBoardChanged(null);board.View.Undo();if(board.View.Board.Items[0].X!=beforeX)throw new Exception("View undo failed");board.View.Redo();if(board.View.Board.Items[0].X!=-222)throw new Exception("View redo failed");board.Close();main.Close();
             using var linked = new LibraryStore(Path.Combine(root, "Linked"), "Link");
             var linkedAsset = linked.Import(source, "") ?? throw new Exception("Link import failed");
             if (!linkedAsset.Linked || linked.PathFor(linkedAsset) != source) throw new Exception("Link mode failed");
@@ -102,7 +117,9 @@ internal static class SmokeTests
                 if (!File.ReadAllText(Path.Combine(legacyRoot, "library.json.bak")).Contains("\"Version\":1")) throw new Exception("Legacy backup failed");
                 if (!File.Exists(Path.Combine(legacyRoot, "library.v1.backup.json"))) throw new Exception("Stable upgrade backup failed");
             }
-            report += "\nPASS: v1 JSON compatibility and migration backup.";
+            var v4Root=Path.Combine(root,"V4");Directory.CreateDirectory(v4Root);File.WriteAllText(Path.Combine(v4Root,"library.json"),"""{"Version":4,"Boards":[{"Name":"Existing","Items":[{"AssetId":"a","X":42,"Width":280}]}]}""");
+            using(var old=new LibraryStore(v4Root)){var id=old.Data.Boards[0].Items[0].Id;old.Save();if(old.Data.Version!=5||!File.Exists(Path.Combine(v4Root,"library.v4.backup.json")))throw new Exception("V4 upgrade backup failed");old.Dispose();using var reopen=new LibraryStore(v4Root);if(reopen.Data.Boards[0].Items[0].Id!=id)throw new Exception("Migrated item ID not stable");}
+            report += "\nPASS: v1/v4 JSON compatibility, migration backups and stable board item IDs.";
             report += "\nPASS: linked storage and library lock.";
             try { using var duplicate = new LibraryStore(linked.Root); throw new Exception("Lock failed"); } catch (IOException) { }
             File.WriteAllText(Path.Combine(AppPaths.BaseDirectory, "self-test-result.txt"), report);

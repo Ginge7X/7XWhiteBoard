@@ -24,6 +24,7 @@ public sealed partial class MainWindow
     void ConfigureFeatures()
     {
         ConfigureBrowsing();
+        ConfigureTransfer();
         sort.Click += (_, _) =>
         {
             var menu = new ContextMenu { PlacementTarget = sort, Placement = PlacementMode.Bottom, MinWidth = 210 };
@@ -78,6 +79,7 @@ public sealed partial class MainWindow
         assets.ContextMenuOpening += (_, _) =>
         {
             var menu = new ContextMenu(); menu.Items.Add(Menu("全选   Ctrl+A", () => assets.SelectAll()));
+            menu.Items.Add(Menu("复制原文件   Ctrl+C", () => { try { Clipboard.SetDataObject(MediaTransfer.FileData(store,SelectedAssets()),true); } catch(Exception ex) { MessageBox.Show(this,ex.Message); } }));
             if (filterMode == "垃圾桶") { menu.Items.Add(Menu("恢复选中素材", RestoreSelected)); menu.Items.Add(Menu("永久移除选中登记（文件保留）", RemoveSelected)); }
             else { menu.Items.Add(Menu("编辑 / 批量重命名与分类标签", EditSelected)); menu.Items.Add(Menu("加入当前白板", () => embedded?.AddAssets(SelectedAssets().Select(a => a.Id)))); menu.Items.Add(Menu("移入垃圾桶", RemoveSelected)); }
             assets.ContextMenu = menu;
@@ -163,6 +165,7 @@ public sealed partial class MainWindow
         var list = SelectedAssets(); selectionCount.Text = list.Count > 0 ? $"已选 {list.Count} 项 · F2 批量编辑 / 拖入分类或标签" : "Ctrl+A 全选 · Ctrl / Shift 多选 · 拖入分类、标签或白板";
         if (list.Count == 1) { ShowDetails(list[0]); return; }
         selectedAsset = null; preview.Source = null; keyframes.Children.Clear(); name.Clear(); category.Clear(); tags.Clear(); notes.Clear(); favorite.IsChecked = false;
+        detailColors.Children.Clear();
         pathLinks.Children.Clear(); tagPicker.Set(AllTags(), "");
         info.Text = list.Count > 1 ? $"已选择 {list.Count} 项素材。点击“批量编辑”修改名称、分类、标签或备注。" : "请选择素材查看详情。";
     }
@@ -178,6 +181,7 @@ public sealed partial class MainWindow
         var panel = new StackPanel(); panel.Children.Add(new TextBlock { Text = "按画面颜色筛选", Foreground = Brushes.DarkSeaGreen, Margin = new Thickness(8, 10, 8, 4) });
         var row = new WrapPanel { Margin = new Thickness(4) };
         row.Children.Add(Button("全部", (_, _) => { colorFilter = ""; RefreshAssets(); }));
+        row.Children.Add(Button("调色盘…", (_, _) => { var picker = new ColorPicker(colorFilter) { Owner = this }; if (picker.ShowDialog() == true) { colorFilter = picker.SelectedHex; RefreshAssets(); } }));
         foreach (var color in ColorIndex.Palette)
         {
             var button = Button("", (_, _) => { colorFilter = colorFilter == color.Name ? "" : color.Name; RefreshAssets(); });
@@ -189,7 +193,7 @@ public sealed partial class MainWindow
     async Task RebuildColors()
     {
         bool changed = false;
-        foreach (var asset in store.Data.Assets.Where(a => a.Colors.Count == 0 && a.DeletedAt == null).ToList())
+        foreach (var asset in store.Data.Assets.Where(a => a.DominantColors.Count == 0 && a.DeletedAt == null).ToList())
         {
             if (importing) break;
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
