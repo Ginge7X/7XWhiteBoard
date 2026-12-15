@@ -5,7 +5,7 @@
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.5.1</Version>
+    <Version>0.6.0</Version>
     <AssemblyName>ReferenceDesk</AssemblyName>
   </PropertyGroup>
   <ItemGroup><PackageReference Include="SkiaSharp" Version="3.119.1" /></ItemGroup>

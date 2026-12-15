@@ -10,7 +10,7 @@ public sealed class AssetCard : StackPanel
     {
         Width = width; string kind = MediaKind.Of(asset);
         var accent = (SolidColorBrush)new BrushConverter().ConvertFromString(kind == "VIDEO" ? "#7EB9E7" : kind == "GIF" ? "#C6A3E8" : "#BACA9A")!;
-        var poster = new Grid { Height = width * .75, Background = new SolidColorBrush(Color.FromRgb(17, 24, 25)), ClipToBounds = true };
+        var poster = new Grid { Height = width * .75, Background = new SolidColorBrush(Color.FromRgb(24, 25, 30)), ClipToBounds = true };
         image = new Image { Stretch = Stretch.Uniform }; poster.Children.Add(image);
         poster.Children.Add(new TextBlock { Text = kind == "VIDEO" ? "▶" : kind == "GIF" ? "↻" : "◇", FontSize = 28, Opacity = .65, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = accent, IsHitTestVisible = false });
         // The badge stays legible even when all three types use an identical poster.

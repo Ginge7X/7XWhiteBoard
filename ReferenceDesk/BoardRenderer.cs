@@ -8,7 +8,7 @@ public static class BoardRenderer
     public static BitmapSource Render(LibraryStore store,IReadOnlyList<BoardItem> items)
     {
         if(items.Count==0)throw new InvalidOperationException("请先框选素材。");
-        var bounds=BoardGeometry.Bounds(items.Select(i=>new Rect(i.X,i.Y,i.Width,Math.Max(84,i.Height))));
+        var bounds=BoardGeometry.Bounds(items.Select(i=>new Rect(i.X,i.Y,i.Width,Math.Max(i.IsText ? 36 : 84,i.Height))));
         double factor=Math.Min(1,Math.Min(8192/bounds.Width,8192/bounds.Height)); var visual=new DrawingVisual();
         using(var dc=visual.RenderOpen())
         {
@@ -16,7 +16,7 @@ public static class BoardRenderer
             dc.PushTransform(new ScaleTransform(factor,factor));dc.PushTransform(new TranslateTransform(-bounds.X,-bounds.Y));
             foreach(var item in items)
             {
-                var rect=new Rect(item.X,item.Y,item.Width,Math.Max(84,item.Height));
+                var rect=new Rect(item.X,item.Y,item.Width,Math.Max(item.IsText ? 36 : 84,item.Height));
                 if(item.IsText)
                 {
                     var background=(Brush)new BrushConverter().ConvertFromString(item.BackgroundColor)!;dc.DrawRectangle(background,null,rect);

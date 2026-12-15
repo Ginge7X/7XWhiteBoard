@@ -75,6 +75,25 @@ internal static class SmokeTests
             if(loadedAsset.DominantColors.Count==0||!ColorIndex.Matches(loadedAsset,"#FE0503")||ColorIndex.Matches(loadedAsset,"#0033FF"))throw new Exception("Custom palette filter failed");
             loaded.Data.Boards[0].Items.Add(new BoardItem{IsText=true,Text="Lighting notes",FontSize=36,TextColor="#123456",BackgroundColor="Transparent",X=-900,Y=-600,Height=170});loaded.Save();
             var savedNote=new JsonLibraryRepository(loaded.Root).Load().Boards[0].Items.Last();if(!savedNote.IsText||savedNote.Text!="Lighting notes"||savedNote.X!=-900||savedNote.FontSize!=36||savedNote.TextColor!="#123456")throw new Exception("Text note persistence failed");
+            string package = Path.Combine(root, "roundtrip" + BoardPackage.Extension);
+            var originalBoard = loaded.Data.Boards[0];
+            BoardPackage.Write(package, loaded, originalBoard);
+            using (var recipient = new LibraryStore(Path.Combine(root, "Recipient"), "Link"))
+            {
+                var incoming = BoardPackage.Read(package, recipient.Root);
+                var incomingMedia = incoming.Assets.Single();
+                if (!incomingMedia.BoardMedia || incomingMedia.Linked || incomingMedia.OriginalPath.Length != 0 ||
+                    incoming.Board.Items[0].AssetId != incomingMedia.Id || incoming.Board.Items.Last().Text != "Lighting notes" ||
+                    !File.ReadAllBytes(recipient.PathFor(incomingMedia)).SequenceEqual(File.ReadAllBytes(loaded.PathFor(loadedAsset))))
+                    throw new Exception("Independent board media or text round trip failed");
+                if (AssetQuery.Matches(recipient, incomingMedia, "全部素材", "", "", "", "") ||
+                    !AssetQuery.Matches(recipient, incomingMedia, "白板素材", "", "", "", ""))
+                    throw new Exception("Uncollected package media leaked into normal library");
+                incomingMedia.CollectedFromBoard = true;
+                if (!AssetQuery.Matches(recipient, incomingMedia, "全部素材", "", "", "", ""))
+                    throw new Exception("Collected board media is missing from normal library");
+            }
+            report += "\nPASS: standalone board archive round trip into another library, native media bytes, text layout, and collect visibility.";
             report+="\nPASS: v5 undo/redo and branching, negative canvas, gapless packing, collage PNG, native PNG/DIB/file clipboard payloads, outward real-file data, custom color distance.";
             if (sources != null)
             {
@@ -118,7 +137,7 @@ internal static class SmokeTests
                 if (!File.Exists(Path.Combine(legacyRoot, "library.v1.backup.json"))) throw new Exception("Stable upgrade backup failed");
             }
             var v4Root=Path.Combine(root,"V4");Directory.CreateDirectory(v4Root);File.WriteAllText(Path.Combine(v4Root,"library.json"),"""{"Version":4,"Boards":[{"Name":"Existing","Items":[{"AssetId":"a","X":42,"Width":280}]}]}""");
-            using(var old=new LibraryStore(v4Root)){var id=old.Data.Boards[0].Items[0].Id;old.Save();if(old.Data.Version!=5||!File.Exists(Path.Combine(v4Root,"library.v4.backup.json")))throw new Exception("V4 upgrade backup failed");old.Dispose();using var reopen=new LibraryStore(v4Root);if(reopen.Data.Boards[0].Items[0].Id!=id)throw new Exception("Migrated item ID not stable");}
+            using(var old=new LibraryStore(v4Root)){var id=old.Data.Boards[0].Items[0].Id;old.Save();if(old.Data.Version!=6||!File.Exists(Path.Combine(v4Root,"library.v4.backup.json")))throw new Exception("V4 upgrade backup failed");old.Dispose();using var reopen=new LibraryStore(v4Root);if(reopen.Data.Boards[0].Items[0].Id!=id)throw new Exception("Migrated item ID not stable");}
             report += "\nPASS: v1/v4 JSON compatibility, migration backups and stable board item IDs.";
             report += "\nPASS: linked storage and library lock.";
             try { using var duplicate = new LibraryStore(linked.Root); throw new Exception("Lock failed"); } catch (IOException) { }

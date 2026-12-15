@@ -34,7 +34,7 @@ public sealed partial class MainWindow
         string name = CurrentLibrary?.Name ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(store.Root));
         libraryButton.Content = new TextBlock { Text = name + "  ▾", TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 16 };
         libraryButton.ToolTip = name + "\n" + store.Root;
-        Title = "ReferenceDesk · " + name + " · 0.5.1";
+        Title = "ReferenceDesk · " + name + " · 0.6.0";
     }
 
     ContextMenu LibraryMenu(bool switcher)
@@ -113,7 +113,7 @@ public sealed partial class MainWindow
         if (!File.Exists(Path.Combine(replacement.FullPath, "library.json")) ||
             Catalog.Libraries.Any(e => e.FullPath.Equals(replacement.FullPath, StringComparison.OrdinalIgnoreCase)))
         {
-            MessageBox.Show(this, "请选择尚未登记、且包含 library.json 的素材库目录。");
+            DeskDialog.Show(this, "请选择尚未登记、且包含 library.json 的素材库目录。");
             return;
         }
         LibraryApp?.OpenLibrary(this, replacement, Catalog.Libraries.Select(e => e == entry ? replacement : e).ToList());
@@ -123,7 +123,7 @@ public sealed partial class MainWindow
     {
         if (Catalog == null || importing) return;
         var remaining = Catalog.Libraries.Where(e => e != entry).ToList();
-        if (MessageBox.Show(this, $"删除「{entry.Name}」的库登记？磁盘上的库文件与素材会保留。", "删除库登记", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        if (DeskDialog.Show(this, $"删除「{entry.Name}」的库登记？磁盘上的库文件与素材会保留。", "删除库登记", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         if (!IsCurrent(entry)) { SaveCatalog(remaining); return; }
         var next = remaining.FirstOrDefault(e => File.Exists(Path.Combine(e.FullPath, "library.json")));
         if (next != null) { UseLibrary(next, remaining); return; }
@@ -147,7 +147,7 @@ public sealed partial class MainWindow
         catch (Exception ex)
         {
             Catalog.Libraries = previous;
-            MessageBox.Show(this, "无法保存库设置。\n" + ex.Message);
+            DeskDialog.Show(this, "无法保存库设置。\n" + ex.Message);
             return false;
         }
     }

@@ -17,7 +17,7 @@ public sealed class BatchEditDialog : Window
         panel.Children.Add(setCategory); panel.Children.Add(category); panel.Children.Add(setTags); panel.Children.Add(tags); panel.Children.Add(append); panel.Children.Add(setNotes); notes.Height = 90; notes.AcceptsReturn = true; panel.Children.Add(notes);
         panel.Children.Add(MainWindow.Button("应用到选中素材", (_, _) =>
         {
-            if (rename.IsChecked == true && string.IsNullOrWhiteSpace(pattern.Text)) { MessageBox.Show(this, "请输入名称模板。"); return; }
+            if (rename.IsChecked == true && string.IsNullOrWhiteSpace(pattern.Text)) { DeskDialog.Show(this, "请输入名称模板。"); return; }
             int i = 0;
             foreach (var asset in assets)
             {

@@ -32,7 +32,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            MessageBox.Show("无法切换素材库。\n" + ex.Message);
+            DeskDialog.Show("无法切换素材库。\n" + ex.Message);
             if (!current.IsVisible) Shutdown(1);
             return false;
         }
@@ -87,6 +87,13 @@ public partial class App : Application
                 MainWindow = new MainWindow(store); ShutdownMode = ShutdownMode.OnMainWindowClose; MainWindow.Show(); return;
             }
             var settings = e.Args.Contains("--choose-library") ? null : LibrarySettings.Load();
+            var boardPath = e.Args.FirstOrDefault(arg => System.IO.Path.GetExtension(arg).Equals(BoardPackage.Extension, StringComparison.OrdinalIgnoreCase));
+            if (boardPath != null && (settings == null || string.IsNullOrWhiteSpace(settings.Path)))
+            {
+                settings ??= new LibrarySettings();
+                settings.Path = "SharedBoards";
+                System.IO.Directory.CreateDirectory(settings.FullPath);
+            }
             if (settings == null || string.IsNullOrWhiteSpace(settings.Path) || !System.IO.Directory.Exists(settings.FullPath))
             {
                 var setup = new LibrarySetup();
@@ -105,10 +112,11 @@ public partial class App : Application
             MainWindow = new MainWindow(store);
             ShutdownMode = ShutdownMode.OnMainWindowClose;
             MainWindow.Show();
+            if (boardPath != null) await ((MainWindow)MainWindow).OpenBoardFile(boardPath);
         }
         catch (Exception ex)
         {
-            MessageBox.Show("无法打开资料库。请将便携包解压到可写目录。\n\n" + ex.Message, "ReferenceDesk");
+            DeskDialog.Show("无法打开资料库。请将便携包解压到可写目录。\n\n" + ex.Message, "ReferenceDesk");
             Shutdown(1);
         }
     }

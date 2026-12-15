@@ -6,6 +6,9 @@ using System.Windows.Media.Imaging;
 namespace ReferenceDesk;
 public sealed class Asset
 {
+    public bool BoardMedia { get; set; }
+    public bool CollectedFromBoard { get; set; }
+    public double? DurationSeconds { get; set; }
     public bool Generated { get; set; }
     public List<string> DominantColors { get; set; } = [];
     public string OriginalPath { get; set; } = "";
@@ -44,6 +47,7 @@ public sealed class BoardItem
 }
 public sealed class Board
 {
+    public string PackagePath { get; set; } = "";
     public bool SnapEnabled { get; set; } = true;
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "新建白板";
@@ -51,7 +55,7 @@ public sealed class Board
 }
 public sealed class LibraryData
 {
-    public int Version { get; set; } = 5;
+    public int Version { get; set; } = 6;
     public string StorageMode { get; set; } = "Copy";
     public List<Asset> Assets { get; set; } = [];
     public List<string> Categories { get; set; } = [];
@@ -78,7 +82,7 @@ public sealed class LibraryStore : IDisposable
         catch (Exception ex)
         {
             for (int i = 0; i < assets.Count; i++) assets[i].Favorite = previous[i];
-            System.Windows.MessageBox.Show("收藏保存失败。\n" + ex.Message);
+            DeskDialog.Show("收藏保存失败。\n" + ex.Message);
             return;
         }
         NotifyAssetsChanged();
@@ -96,7 +100,7 @@ public sealed class LibraryStore : IDisposable
         catch (IOException) { throw new IOException("这个素材库已被另一个程序实例打开，请先关闭它。"); }
         repository = new JsonLibraryRepository(Root);
         try { Data = repository.Load(); } catch { libraryLock.Dispose(); throw; }
-        if (Data.Version < 5 && System.IO.File.Exists(Path.Combine(Root, "library.json")))
+        if (Data.Version < 6 && System.IO.File.Exists(Path.Combine(Root, "library.json")))
         {
             try
             {
@@ -106,7 +110,7 @@ public sealed class LibraryStore : IDisposable
             catch { libraryLock.Dispose(); throw; }
         }
         if (!System.IO.File.Exists(Path.Combine(Root, "library.json"))) Data.StorageMode = mode;
-        Data.Version = 5;
+        Data.Version = 6;
         if (Data.Boards.Count == 0) Data.Boards.Add(new());
     }
     public void Save()
@@ -122,7 +126,7 @@ public sealed class LibraryStore : IDisposable
         source = Path.GetFullPath(source);
         using var stream = System.IO.File.OpenRead(source);
         var hash = Convert.ToHexString(SHA256.HashData(stream));
-        duplicate = Data.Assets.FirstOrDefault(a => a.Hash == hash);
+        duplicate = Data.Assets.FirstOrDefault(a => a.Hash == hash && (!a.BoardMedia || a.CollectedFromBoard));
         if (duplicate != null) return null;
         var asset = new Asset { OriginalPath = source, Name = Path.GetFileNameWithoutExtension(source), Category = category, Hash = hash, Size = stream.Length,
             Kind = VideoExtensions.Contains(Path.GetExtension(source).ToLowerInvariant()) ? "Video" : "Image", Linked = Data.StorageMode == "Link" };

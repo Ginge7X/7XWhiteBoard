@@ -42,8 +42,8 @@ public sealed class LibrarySetup : Window
     {
         Title = "ReferenceDesk · 创建或打开素材库"; Width = 650; Height = 530; ResizeMode = ResizeMode.NoResize; WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var panel = new StackPanel { Margin = new Thickness(28) }; Content = panel;
-        panel.Children.Add(new TextBlock { Text = "先安放灵感，再开始创作。", FontSize = 25, Margin = new Thickness(0, 0, 0, 12) });
-        panel.Children.Add(new TextBlock { Text = "选择素材库文件夹。可打开第一版的 Data 文件夹，原有图片和白板会保留。", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 16) });
+        panel.Children.Add(new TextBlock { Text = "打开或创建素材库", FontSize = 25, Margin = new Thickness(0, 0, 0, 12) });
+        panel.Children.Add(new TextBlock { Text = "选择一个已有素材库，或选取一个文件夹创建新库。", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 16) });
         panel.Children.Add(path);
         panel.Children.Add(MainWindow.Button("选择素材库路径…", (_, _) =>
         {
@@ -58,7 +58,7 @@ public sealed class LibrarySetup : Window
                 copy.IsChecked = mode != "Link"; link.IsChecked = mode == "Link";
                 copy.IsEnabled = link.IsEnabled = false;
             }
-            catch { MessageBox.Show(this, "所选目录的资料库无法读取，打开时将显示详细错误。请保留原文件。"); }
+            catch { DeskDialog.Show(this, "所选目录的资料库无法读取，打开时将显示详细错误。请保留原文件。"); }
         }));
         panel.Children.Add(copy);
         panel.Children.Add(new TextBlock { Text = "原素材不变，完整副本存入所选路径的 Images 子目录。搬迁时复制整个库。", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 0, 10, 10) });
@@ -67,7 +67,7 @@ public sealed class LibrarySetup : Window
         panel.Children.Add(new TextBlock { Text = "已有库沿用原存储方式。设置与库路径保存在 EXE 旁，素材始终存放在你选择的位置。", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10) });
         panel.Children.Add(MainWindow.Button("确认位置并打开素材库", (_, _) =>
         {
-            if (string.IsNullOrWhiteSpace(path.Text)) { MessageBox.Show(this, "请先选择路径。"); return; }
+            if (string.IsNullOrWhiteSpace(path.Text)) { DeskDialog.Show(this, "请先选择路径。"); return; }
             Settings = new LibrarySettings { Path = path.Text, Mode = copy.IsChecked == true ? "Copy" : "Link" }; DialogResult = true;
         }));
     }

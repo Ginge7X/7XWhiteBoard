@@ -34,6 +34,7 @@ public sealed partial class BoardView : UserControl, IDisposable
     public BoardView(LibraryStore store, Board board)
     {
         this.store = store; this.board = board; Focusable = true;
+        InputMethod.SetIsInputMethodEnabled(this, false);
         var root = new DockPanel(); Content = root;
         var bar = new WrapPanel { Margin = new Thickness(5) }; DockPanel.SetDock(bar, Dock.Top); root.Children.Add(bar);
         var grid = new CheckBox { Content = "网格", IsChecked = true }; grid.Checked += (_, _) => ApplyGrid(true); grid.Unchecked += (_, _) => ApplyGrid(false); bar.Children.Add(grid); ApplyGrid(true);
@@ -77,7 +78,7 @@ public sealed partial class BoardView : UserControl, IDisposable
         {
             var value = MainWindow.Prompt("批量设置尺寸", "画布宽 × 高，例如 320x240"); if (value == null) return;
             var split = value.Split(new[] { 'x', 'X', '×', ',', '，', '*' }, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            if (split.Length != 2 || !double.TryParse(split[0], out width) || !double.TryParse(split[1], out height) || !double.IsFinite(width) || !double.IsFinite(height) || width < 90 || width > 3000 || height < 84 || height > 3000) { MessageBox.Show("宽度范围 90–3000，高度范围 84–3000。"); return; }
+            if (split.Length != 2 || !double.TryParse(split[0], out width) || !double.TryParse(split[1], out height) || !double.IsFinite(width) || !double.IsFinite(height) || width < 90 || width > 3000 || height < 84 || height > 3000) { DeskDialog.Show("宽度范围 90–3000，高度范围 84–3000。"); return; }
         }
         foreach (var i in selected) { if (mode != "匹配主选高度") i.Width = width; if (mode != "匹配主选宽度") i.Height = height; }
         Reload(); Changed();
@@ -106,9 +107,9 @@ public sealed partial class BoardView : UserControl, IDisposable
     }
     Border CreateNode(BoardItem item, Asset asset)
     {
-        var node = new Border { BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent, Background = new SolidColorBrush(Color.FromRgb(26, 33, 33)) };
+        var node = new Border { BorderThickness = new Thickness(1), BorderBrush = Brushes.Transparent, Background = new SolidColorBrush(Color.FromRgb(33, 34, 41)) };
         var body = new Grid { ClipToBounds = true }; body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(24) }); body.RowDefinitions.Add(new RowDefinition()); node.Child = body;
-        var title = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, Padding = new Thickness(7, 3, 7, 3), FontSize = 10, Background = new SolidColorBrush(Color.FromRgb(37, 46, 44)), Cursor = Cursors.SizeAll }; body.Children.Add(title);
+        var title = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, Padding = new Thickness(7, 3, 7, 3), FontSize = 10, Background = new SolidColorBrush(Color.FromRgb(44, 46, 54)), Cursor = Cursors.SizeAll }; body.Children.Add(title);
         FrameworkElement media;
         if (asset.Kind == "Video") { var player = new VideoPlayerControl(store, asset, item.Playback, hoverControls: true); players.Add(item, player); media = player; if (item.Height <= 0) item.Height = item.Width * .5625 + 24; }
         else
@@ -138,13 +139,13 @@ public sealed partial class BoardView : UserControl, IDisposable
     void AddHandle(Grid body, BoardItem item, Border node, ResizeEdges edges, HorizontalAlignment horizontal, VerticalAlignment vertical)
     {
         bool corner = horizontal != HorizontalAlignment.Stretch && vertical != VerticalAlignment.Stretch;
-        var handle = new Thumb { HorizontalAlignment = horizontal, VerticalAlignment = vertical, Width = horizontal == HorizontalAlignment.Stretch ? double.NaN : corner ? 12 : 7, Height = vertical == VerticalAlignment.Stretch ? double.NaN : corner ? 12 : 7, Cursor = corner ? (edges == (ResizeEdges.Left | ResizeEdges.Top) || edges == (ResizeEdges.Right | ResizeEdges.Bottom) ? Cursors.SizeNWSE : Cursors.SizeNESW) : horizontal == HorizontalAlignment.Stretch ? Cursors.SizeNS : Cursors.SizeWE };
-        var visual = new FrameworkElementFactory(typeof(Border)); visual.SetValue(Border.BackgroundProperty, corner ? new SolidColorBrush(Color.FromArgb(160, 143, 188, 143)) : Brushes.Transparent); handle.Template = new ControlTemplate(typeof(Thumb)) { VisualTree = visual }; Grid.SetRowSpan(handle, 2); body.Children.Add(handle);
+        var handle = new Thumb { HorizontalAlignment = horizontal, VerticalAlignment = vertical, Width = horizontal == HorizontalAlignment.Stretch ? double.NaN : corner ? 8 : 7, Height = vertical == VerticalAlignment.Stretch ? double.NaN : corner ? 8 : 7, Cursor = corner ? (edges == (ResizeEdges.Left | ResizeEdges.Top) || edges == (ResizeEdges.Right | ResizeEdges.Bottom) ? Cursors.SizeNWSE : Cursors.SizeNESW) : horizontal == HorizontalAlignment.Stretch ? Cursors.SizeNS : Cursors.SizeWE };
+        var visual = new FrameworkElementFactory(typeof(Border)); visual.SetValue(Border.BackgroundProperty, corner ? new SolidColorBrush(Color.FromArgb(110, 166, 174, 217)) : Brushes.Transparent); handle.Template = new ControlTemplate(typeof(Thumb)) { VisualTree = visual }; Grid.SetRowSpan(handle, 2); body.Children.Add(handle);
         handle.DragStarted += (_, _) => { gesture = true; Select(item, store.Data.Assets.FirstOrDefault(a => a.Id == item.AssetId), true, true); start = Mouse.GetPosition(canvas); initialRect = RectFor(item); };
         handle.DragDelta += (_, _) =>
         {
-            var p = Mouse.GetPosition(canvas); bool keep = item.KeepAspect || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift); var rect = BoardGeometry.Resize(initialRect, p.X - start.X, p.Y - start.Y, edges, keep);
-            ClearGuides(); if (board.SnapEnabled && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) { var snap = BoardGeometry.ResizeSnap(initialRect, rect, edges, keep, nodes.Keys.Where(i => i != item).Select(RectFor).ToList(), 8 / scale.ScaleX); rect = snap.Bounds; DrawGuides(snap.Guides); }
+            var p = Mouse.GetPosition(canvas); bool keep = item.KeepAspect || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift); var rect = BoardGeometry.Resize(initialRect, p.X - start.X, p.Y - start.Y, edges, keep, item.IsText ? 36 : 84);
+            ClearGuides(); if (board.SnapEnabled && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) { var snap = BoardGeometry.ResizeSnap(initialRect, rect, edges, keep, nodes.Keys.Where(i => i != item).Select(RectFor).ToList(), 8 / scale.ScaleX, item.IsText ? 36 : 84); rect = snap.Bounds; DrawGuides(snap.Guides); }
             SetRect(item, rect); ApplyGeometry(item, node); Changed();
         };
         handle.DragCompleted += (_, _) => { gesture = false; ClearGuides(); Changed(); };
@@ -174,11 +175,11 @@ public sealed partial class BoardView : UserControl, IDisposable
         if (additive && !preserve && selected.Contains(item)) selected.Remove(item); else { if (!additive && !selected.Contains(item)) selected.Clear(); selected.Add(item); }
         primary = selected.Contains(item) ? item : selected.LastOrDefault(); Highlight(); if (selected.Count == 1 && asset != null) AssetSelected?.Invoke(asset); if (focus) Focus();
     }
-    void Highlight() { foreach (var pair in nodes) pair.Value.BorderBrush = selected.Contains(pair.Key) ? Brushes.DarkSeaGreen : Brushes.Transparent; selectionText.Text = selected.Count > 0 ? $"{selected.Count} 项" : ""; UpdateGroupHandles(); }
+    void Highlight() { foreach (var pair in nodes) pair.Value.BorderBrush = selected.Contains(pair.Key) ? Brushes.LightSteelBlue : Brushes.Transparent; selectionText.Text = selected.Count > 0 ? $"{selected.Count} 项" : ""; UpdateGroupHandles(); }
     void SetMarquee(Rect bounds) { Canvas.SetLeft(marquee, bounds.X); Canvas.SetTop(marquee, bounds.Y); marquee.Width = bounds.Width; marquee.Height = bounds.Height; marquee.StrokeThickness = 1 / scale.ScaleX; }
-    static Rect RectFor(BoardItem item) => new(item.X, item.Y, item.Width, Math.Max(84, item.Height));
+    static Rect RectFor(BoardItem item) => new(item.X, item.Y, item.Width, Math.Max(item.IsText ? 36 : 84, item.Height));
     static void SetRect(BoardItem item, Rect rect) { item.X = rect.X; item.Y = rect.Y; item.Width = rect.Width; item.Height = rect.Height; }
-    static void ApplyGeometry(BoardItem item, Border node) { node.Width = item.Width; node.Height = Math.Max(84, item.Height); Canvas.SetLeft(node, item.X); Canvas.SetTop(node, item.Y); }
+    static void ApplyGeometry(BoardItem item, Border node) { node.Width = item.Width; node.Height = Math.Max(item.IsText ? 36 : 84, item.Height); Canvas.SetLeft(node, item.X); Canvas.SetTop(node, item.Y); }
     void DrawGuides(IReadOnlyList<SnapGuide> lines)
     {
         double left=-translation.X/scale.ScaleX,top=-translation.Y/scale.ScaleY,right=(viewport.ActualWidth-translation.X)/scale.ScaleX,bottom=(viewport.ActualHeight-translation.Y)/scale.ScaleY;
@@ -187,7 +188,7 @@ public sealed partial class BoardView : UserControl, IDisposable
     void ClearGuides() { foreach (var line in guides) canvas.Children.Remove(line); guides.Clear(); }
     void ApplyGrid(bool show)
     {
-        var group = new DrawingGroup(); group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(27, 33, 35)), null, new RectangleGeometry(new Rect(0, 0, 24, 24)))); if (show) group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(68, 76, 75)), null, new EllipseGeometry(new Point(12, 12), .8, .8)));
+        var group = new DrawingGroup(); group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(29, 30, 35)), null, new RectangleGeometry(new Rect(0, 0, 24, 24)))); if (show) group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(66, 68, 80)), null, new EllipseGeometry(new Point(12, 12), .8, .8)));
         decoration.Background = new DrawingBrush(group) { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, 24, 24), ViewportUnits = BrushMappingMode.Absolute, Stretch = Stretch.None };
     }
     void SetZoom(double value) => ZoomAt(value, primary == null ? WorldCenter() : Center(RectFor(primary)));
@@ -197,7 +198,7 @@ public sealed partial class BoardView : UserControl, IDisposable
     void Fit() { if (viewport.ActualWidth <= 0) return; var items = nodes.Keys.ToList(); if(items.Count==0){scale.ScaleX=scale.ScaleY=1;translation.X=viewport.ActualWidth/2;translation.Y=viewport.ActualHeight/2;return;} var rect = BoardGeometry.Bounds(items.Select(RectFor)); ZoomAt(Math.Min(1,Math.Min((viewport.ActualWidth-60)/(rect.Width+40),(viewport.ActualHeight-60)/(rect.Height+40))),Center(rect)); translation.X=viewport.ActualWidth/2-(rect.X+rect.Width/2)*scale.ScaleX;translation.Y=viewport.ActualHeight/2-(rect.Y+rect.Height/2)*scale.ScaleY; }
     void Remove() { foreach (var item in selected.ToList()) board.Items.Remove(item); selected.Clear(); primary = null; Reload(); Changed(); }
     void Changed() { if (!gesture) history.Record(); dirty = true; timer.Stop(); timer.Start(); UpdateHistoryButtons(); UpdateGroupHandles(); store.NotifyBoardChanged(this); }
-    bool Save() { if (!dirty) return true; try { store.Save(); dirty = false; return true; } catch (Exception ex) { MessageBox.Show("白板保存失败：" + ex.Message); return false; } }
+    bool Save() { if (!dirty) return true; try { store.Save(); dirty = false; return true; } catch (Exception ex) { DeskDialog.Show("白板保存失败：" + ex.Message); return false; } }
     public bool Flush() { timer.Stop(); return Save(); }
     public void Dispose() { if (disposed) return; Flush(); disposed = true; store.BoardChanged -= OnBoardChanged; foreach (var player in players.Values) player.Dispose(); players.Clear(); nodes.Clear(); }
 }

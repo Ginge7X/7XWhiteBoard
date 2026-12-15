@@ -7,9 +7,24 @@ using System.Windows.Media;
 namespace ReferenceDesk;
 public sealed partial class MainWindow
 {
-    readonly Button sort = new() { Content = "排序：最新导入  ▾", HorizontalContentAlignment = HorizontalAlignment.Left };
-    int sortOrder;
-    static readonly string[] SortNames = ["最新导入", "最早导入", "名称 A → Z", "名称 Z → A", "文件大小"];
+    readonly Button sort = new() { Content = "排序　导入时间 ↓", HorizontalContentAlignment = HorizontalAlignment.Left };
+    int sortField;
+    bool descending = true;
+    static readonly string[] SortNames = ["导入时间", "素材名称", "文件大小", "视频时长"];
+
+    IEnumerable<Asset> SortedAssets()
+    {
+        IOrderedEnumerable<Asset> Order<T>(IEnumerable<Asset> source, Func<Asset, T> key) =>
+            descending ? source.OrderByDescending(key) : source.OrderBy(key);
+        var source = store.Data.Assets;
+        return sortField switch
+        {
+            1 => Order(source, a => a.Name),
+            2 => Order(source, a => a.Size),
+            3 => Order(source.Where(a => a.DurationSeconds.HasValue), a => a.DurationSeconds).Concat(source.Where(a => !a.DurationSeconds.HasValue)),
+            _ => Order(source, a => a.Imported)
+        };
+    }
     readonly Dictionary<string, Button> colorButtons = [];
     readonly TextBlock selectionCount = new() { Margin = new Thickness(8), Foreground = Brushes.DarkSeaGreen };
     string colorFilter = "";
@@ -30,8 +45,17 @@ public sealed partial class MainWindow
             var menu = new ContextMenu { PlacementTarget = sort, Placement = PlacementMode.Bottom, MinWidth = 210 };
             for (int i = 0; i < SortNames.Length; i++)
             {
-                int index = i; var entry = new MenuItem { Header = SortNames[i], IsCheckable = true, IsChecked = sortOrder == i };
-                entry.Click += (_, _) => { sortOrder = index; sort.Content = "排序：" + SortNames[index] + "  ▾"; RefreshAssets(); }; menu.Items.Add(entry);
+                int index = i;
+                var entry = new MenuItem { Header = SortNames[i], IsCheckable = true, IsChecked = sortField == i };
+                entry.Click += (_, _) => { sortField = index; ApplySort(); };
+                menu.Items.Add(entry);
+            }
+            menu.Items.Add(new Separator());
+            foreach (bool reverse in new[] { false, true })
+            {
+                var direction = new MenuItem { Header = reverse ? "降序 ↓" : "升序 ↑", IsCheckable = true, IsChecked = descending == reverse };
+                direction.Click += (_, _) => { descending = reverse; ApplySort(); };
+                menu.Items.Add(direction);
             }
             menu.IsOpen = true;
         };
@@ -69,6 +93,7 @@ public sealed partial class MainWindow
         boardList.ContextMenuOpening += (_, _) =>
         {
             var menu = new ContextMenu(); menu.Items.Add(Menu("重命名白板   F2", RenameBoard)); menu.Items.Add(Menu("删除白板   Delete", DeleteBoard)); boardList.ContextMenu = menu;
+            menu.Items.Insert(0, Menu("白板另存为…", () => SaveBoardFile(boardList.SelectedItem as Board, true)));
         };
         boardList.KeyDown += (_, e) => { if (e.Key == Key.F2) { RenameBoard(); e.Handled = true; } else if (e.Key == Key.Delete) { DeleteBoard(); e.Handled = true; } };
         assets.PreviewMouseRightButtonDown += (_, e) =>
@@ -79,8 +104,10 @@ public sealed partial class MainWindow
         assets.ContextMenuOpening += (_, _) =>
         {
             var menu = new ContextMenu(); menu.Items.Add(Menu("全选   Ctrl+A", () => assets.SelectAll()));
-            menu.Items.Add(Menu("复制原文件   Ctrl+C", () => { try { Clipboard.SetDataObject(MediaTransfer.FileData(store,SelectedAssets()),true); } catch(Exception ex) { MessageBox.Show(this,ex.Message); } }));
+            menu.Items.Add(Menu("复制原文件   Ctrl+C", () => { try { Clipboard.SetDataObject(MediaTransfer.FileData(store,SelectedAssets()),true); } catch(Exception ex) { DeskDialog.Show(this,ex.Message); } }));
             AddFavoriteMenu(menu, SelectedAssets());
+            if (SelectedAssets().Any(a => a.BoardMedia && !a.CollectedFromBoard && a.DeletedAt == null))
+                menu.Items.Add(Menu("收集到当前素材库", () => CollectBoardMedia(SelectedAssets())));
             if (filterMode == "垃圾桶") { menu.Items.Add(Menu("恢复选中素材", RestoreSelected)); menu.Items.Add(Menu("永久移除选中登记（文件保留）", RemoveSelected)); }
             else { menu.Items.Add(Menu("编辑 / 批量重命名与分类标签", EditSelected)); menu.Items.Add(Menu("加入当前白板", () => embedded?.AddAssets(SelectedAssets().Select(a => a.Id)))); menu.Items.Add(Menu("移入垃圾桶", RemoveSelected)); }
             assets.ContextMenu = menu;
@@ -89,6 +116,14 @@ public sealed partial class MainWindow
         {
             if (Keyboard.FocusedElement is TextBoxBase) return;
             if (embedded?.IsKeyboardFocusWithin == true) return;
+            var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
+            if (embedded != null && Keyboard.Modifiers == ModifierKeys.None && key is Key.T or Key.N)
+            {
+                e.Handled = true;
+                embedded.InsertText(key == Key.N);
+            }
+            if (e.Key == Key.O && Keyboard.Modifiers == ModifierKeys.Control) { PickBoardFile(); e.Handled = true; }
+            if (e.Key == Key.S && Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) { SaveBoardFile(boardList.SelectedItem as Board, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)); e.Handled = true; }
             if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) { assets.SelectAll(); assets.Focus(); e.Handled = true; }
             if (assets.IsKeyboardFocusWithin && e.Key == Key.F2) { EditSelected(); e.Handled = true; }
             if (assets.IsKeyboardFocusWithin && e.Key == Key.Delete) { RemoveSelected(); e.Handled = true; }
@@ -96,7 +131,33 @@ public sealed partial class MainWindow
         foreach (var board in store.Data.Boards) boardNames[board] = board.Name;
         store.BoardChanged += RefreshBoardNames;
         Closed += (_, _) => store.BoardChanged -= RefreshBoardNames;
-        Loaded += async (_, _) => await RebuildColors();
+        Loaded += async (_, _) => { await RebuildColors(); await IndexVideoDurations(); };
+    }
+    void ApplySort()
+    {
+        sort.Content = "排序　" + SortNames[sortField] + (descending ? " ↓" : " ↑");
+        RefreshAssets();
+        if (sortField == 3) _ = IndexVideoDurations();
+    }
+
+    bool indexingDurations;
+    async Task IndexVideoDurations()
+    {
+        if (indexingDurations) return;
+        indexingDurations = true;
+        try
+        {
+            foreach (var asset in store.Data.Assets.Where(a => a.Kind == "Video" && a.DurationSeconds == null && File.Exists(store.PathFor(a))).ToList())
+            {
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                if (!IsVisible || importing) break;
+                await VideoPreview.Generate(store, asset, durationOnly: true);
+                if (!IsVisible) break;
+                if (asset.DurationSeconds != null && sortField == 3) RefreshAssets();
+            }
+            if (IsVisible && !importing) Persist();
+        }
+        finally { indexingDurations = false; }
     }
     static void SelectContainer(ListBox list, DependencyObject? source)
     {
@@ -114,7 +175,7 @@ public sealed partial class MainWindow
     void AddTag()
     {
         var value = Prompt("新建标签", "标签名称（一个标签）"); if (string.IsNullOrWhiteSpace(value)) return;
-        var values = BatchEditDialog.SplitTags(value); if (values.Length != 1) { MessageBox.Show(this, "请一次创建一个标签。"); return; } value = values[0];
+        var values = BatchEditDialog.SplitTags(value); if (values.Length != 1) { DeskDialog.Show(this, "请一次创建一个标签。"); return; } value = values[0];
         if (!store.Data.Tags.Contains(value)) store.Data.Tags.Add(value); Persist(); RefreshCategories();
     }
     Button TagButton(string tag)
@@ -148,7 +209,7 @@ public sealed partial class MainWindow
     void DeleteBoard()
     {
         if (boardList.SelectedItem is not Board board) return;
-        if (MessageBox.Show(this, $"删除白板“{board.Name}”及其布局？素材仍保留在库中。", "删除白板", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        if (DeskDialog.Show(this, $"删除白板“{board.Name}”及其布局？素材仍保留在库中。", "删除白板", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         if (openBoards.TryGetValue(board, out var window)) { window.Close(); if (window.IsVisible) return; }
         embedded?.Flush(); store.Data.Boards.Remove(board); if (store.Data.Boards.Count == 0) store.Data.Boards.Add(new());
         Persist(); RefreshBoards(store.Data.Boards[0]);
@@ -159,7 +220,7 @@ public sealed partial class MainWindow
         var dialog = new BatchEditDialog(list) { Owner = this };
         if (dialog.ShowDialog() == true) { Persist(); RefreshCategories(); store.NotifyBoardChanged(this); }
     }
-    void RestoreSelected() { var list = SelectedAssets(); if (list.Count == 0) return; try { store.Restore(list); RefreshCategories(); } catch (Exception ex) { MessageBox.Show(this, ex.Message); } }
+    void RestoreSelected() { var list = SelectedAssets(); if (list.Count == 0) return; try { store.Restore(list); RefreshCategories(); } catch (Exception ex) { DeskDialog.Show(this, ex.Message); } }
     void UpdateSelection()
     {
         if (rebuildingAssets) return;

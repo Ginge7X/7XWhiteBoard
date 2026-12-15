@@ -15,7 +15,13 @@ public sealed partial class MainWindow
         if (ItemsControl.ContainerFromElement(assets, e.OriginalSource as DependencyObject) is not ListBoxItem { Tag: Asset asset } item) return;
         if (e.ClickCount == 2)
         {
-            if (assets.IsMouseCaptured) assets.ReleaseMouseCapture(); assets.SelectedItems.Clear(); item.IsSelected = true; new MediaWindow(store, asset).Show(); e.Handled = true; return;
+            if (assets.IsMouseCaptured) assets.ReleaseMouseCapture();
+            assets.SelectedItems.Clear();
+            item.IsSelected = true;
+            var sequence = assets.Items.Cast<ListBoxItem>().Select(card => (Asset)card.Tag).ToList();
+            new MediaWindow(store, asset, sequence) { Owner = this }.Show();
+            e.Handled = true;
+            return;
         }
         rebuildingAssets = true;
         bool control = Keyboard.Modifiers.HasFlag(ModifierKeys.Control), shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
@@ -98,8 +104,8 @@ public sealed partial class MainWindow
         {
             if (File.Exists(path)) Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + Path.GetFullPath(path) + "\"") { UseShellExecute = true });
             else if (Directory.Exists(Path.GetDirectoryName(path))) Process.Start(new ProcessStartInfo("explorer.exe", "\"" + Path.GetDirectoryName(path) + "\"") { UseShellExecute = true });
-            else MessageBox.Show("文件或其所在文件夹当前不可用。\n" + path);
+            else DeskDialog.Show("文件或其所在文件夹当前不可用。\n" + path);
         }
-        catch (Exception ex) { MessageBox.Show(ex.Message); }
+        catch (Exception ex) { DeskDialog.Show(ex.Message); }
     }
 }
