@@ -15,7 +15,7 @@ public sealed partial class BoardView
     void ConfigurePreviews()
     {
         previewWork.Tick += (_, _) => { previewWork.Stop(); UpdateVisiblePreviews(); };
-        viewport.SizeChanged += (_, _) => SchedulePreviews();
+        viewport.SizeChanged += (_, _) => { if(autoFit && IsLoaded) Fit(); SchedulePreviews(); };
         translation.Changed += (_, _) => SchedulePreviews();
         scale.Changed += (_, _) => SchedulePreviews();
         store.MediaChanged += ReloadMedia;
@@ -48,6 +48,7 @@ public sealed partial class BoardView
                 if (!pendingAspect.Remove(item) || item.Height != 210 || !nodes.TryGetValue(item, out var node)) return;
                 item.Height = Math.Clamp(item.Width * source.PixelHeight / Math.Max(1, source.PixelWidth) + 24, 84, 3000);
                 ApplyGeometry(item, node);
+                if(autoFit && pendingAspect.Count==0 && !gesture) Fit();
                 UpdateGroupHandles();
                 SchedulePreviews();
             });

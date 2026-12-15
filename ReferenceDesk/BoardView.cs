@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using static ReferenceDesk.DeskIcons;
 namespace ReferenceDesk;
 public sealed partial class BoardView : UserControl, IDisposable
 {
@@ -16,36 +17,64 @@ public sealed partial class BoardView : UserControl, IDisposable
     readonly TranslateTransform translation = new();
     readonly BoardHistory history;
     bool gesture;
+    bool autoFit=true;
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(450) };
     readonly TextBlock zoom = new() { Margin = new Thickness(8), VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock selectionText = new() { Margin = new Thickness(8), VerticalAlignment = VerticalAlignment.Center };
-    readonly CheckBox snapToggle = new() { Content = "吸附" };
+    readonly Button snapToggle;
+    readonly Button undo,redo;
+    readonly TextBlock boardName = new() { Margin=new Thickness(12,0,4,0), TextTrimming=TextTrimming.CharacterEllipsis, VerticalAlignment=VerticalAlignment.Center };
     readonly Dictionary<BoardItem, Border> nodes = [];
     readonly Dictionary<BoardItem, VideoPlayerControl> players = [];
     readonly HashSet<BoardItem> selected = [];
     readonly List<Line> guides = [];
-    readonly Rectangle marquee = new() { Fill = new SolidColorBrush(Color.FromArgb(35, 180, 210, 160)), Stroke = Brushes.DarkSeaGreen, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+    readonly Rectangle marquee = new() { Fill = new SolidColorBrush(Color.FromArgb(35, 180, 210, 160)), Stroke = Brushes.LightSkyBlue, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
     readonly Dictionary<BoardItem, Rect> dragOrigins = [];
     HashSet<BoardItem> marqueeBase = [];
     BoardItem? primary; Point start, panStart, marqueeStart; Rect initialRect;
     double panX, panY; bool panning, selecting, dirty, disposed;
     public event Action<Asset>? AssetSelected;
     public Board Board => board;
-    public BoardView(LibraryStore store, Board board)
+    public BoardView(LibraryStore store, Board board, Action? addSelected=null, Action<bool>? openFloating=null)
     {
         this.store = store; this.board = board; Focusable = true;
         InputMethod.SetIsInputMethodEnabled(this, false);
         var root = new DockPanel(); Content = root;
-        var bar = new WrapPanel { Margin = new Thickness(5) }; DockPanel.SetDock(bar, Dock.Top); root.Children.Add(bar);
-        var grid = new CheckBox { Content = "网格", IsChecked = true }; grid.Checked += (_, _) => ApplyGrid(true); grid.Unchecked += (_, _) => ApplyGrid(false); bar.Children.Add(grid); ApplyGrid(true);
-        snapToggle.IsChecked = board.SnapEnabled; snapToggle.Checked += (_, _) => ToggleSnap(true); snapToggle.Unchecked += (_, _) => ToggleSnap(false); bar.Children.Add(snapToggle);
-        bar.Children.Add(MainWindow.Button("−", (_, _) => SetZoom(scale.ScaleX / 1.2))); bar.Children.Add(zoom); bar.Children.Add(MainWindow.Button("＋", (_, _) => SetZoom(scale.ScaleX * 1.2))); bar.Children.Add(MainWindow.Button("适合窗口", (_, _) => Fit()));
-        var arrange = MainWindow.Button("操作 ▾", (_, _) => { }); arrange.Click += (_, _) => { var menu = Operations(); menu.PlacementTarget = arrange; menu.Placement = PlacementMode.Bottom; menu.IsOpen = true; }; bar.Children.Add(arrange); bar.Children.Add(selectionText);
-        var hint = new TextBlock { Text = "左键框选 · 拖外框角整体缩放 · 中键平移 · Ctrl+C 组合图", Margin = new Thickness(10, 5, 10, 5), TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DarkSeaGreen }; DockPanel.SetDock(hint, Dock.Bottom); root.Children.Add(hint);
+        var top=new DockPanel { Background=BrushFor("#29292B"), LastChildFill=true };
+        DockPanel.SetDock(top,Dock.Top); root.Children.Add(top);
+        var tools=new WrapPanel { HorizontalAlignment=HorizontalAlignment.Right, Margin=new Thickness(2,6,6,6) };
+        top.Children.Add(boardName); top.Children.Add(tools);
+        top.SizeChanged+=(_,_)=>boardName.Width=Math.Clamp(top.ActualWidth-390,56,220);
+        void Divider() => tools.Children.Add(new Border { Height=16, Width=1, Background=BrushFor("#454548"), Margin=new Thickness(4,7,4,7) });
+        if(addSelected!=null) tools.Children.Add(Tool("add","加入素材列表选中项",(_,_)=>addSelected()));
+        tools.Children.Add(Tool("text","添加文本 · T",(_,_)=>InsertText(false)));
+        tools.Children.Add(Tool("note","添加便签 · N",(_,_)=>InsertText(true)));
+        snapToggle=Tool("snap","自动对齐与尺寸吸附",(_,_)=>ToggleSnap(!board.SnapEnabled));
+        tools.Children.Add(snapToggle);
+        undo=Tool("undo","撤销 · Ctrl+Z",(_,_)=>Undo());
+        redo=Tool("redo","重做 · Ctrl+Y",(_,_)=>Redo());
+        tools.Children.Add(undo); tools.Children.Add(redo);
+        Divider();
+        tools.Children.Add(Tool("save","保存白板文件 · Ctrl+S",(_,_)=>SavePackageRequested?.Invoke(false)));
+        tools.Children.Add(Tool("more","更多操作与排列", (o,_)=>{
+            contextPoint=WorldCenter();
+            var menu=Operations(); menu.PlacementTarget=(Button)o; menu.Placement=PlacementMode.Bottom; menu.IsOpen=true;
+        }));
+        var corner=new StackPanel { Orientation=Orientation.Horizontal, Margin=new Thickness(8,3,8,3), HorizontalAlignment=HorizontalAlignment.Right };
+        DockPanel.SetDock(corner,Dock.Bottom); root.Children.Add(corner);
+        corner.Children.Add(selectionText);
+        bool showGrid=true;
+        var grid=Tool("全部素材","显示或隐藏点阵", (o,_)=>{ showGrid=!showGrid; Active((Button)o,showGrid); ApplyGrid(showGrid); });
+        Active(grid,true); ApplyGrid(true); corner.Children.Add(grid);
+        corner.Children.Add(Tool("minus","缩小",(_,_)=>SetZoom(scale.ScaleX/1.2)));
+        corner.Children.Add(zoom);
+        corner.Children.Add(Tool("add","放大",(_,_)=>SetZoom(scale.ScaleX*1.2)));
+        corner.Children.Add(Tool("fit","适合窗口",(_,_)=>Fit()));
+        corner.ToolTip="左键框选 · 中键平移 · Ctrl+C 复制组合图";
         var transforms = new TransformGroup(); transforms.Children.Add(scale); transforms.Children.Add(translation); canvas.RenderTransform = transforms; viewport.Children.Add(canvas); decoration.Child = viewport; root.Children.Add(decoration);
         canvas.Children.Add(marquee); Panel.SetZIndex(marquee, int.MaxValue);
-        viewport.PreviewMouseWheel += (_, e) => { var mouse = e.GetPosition(canvas); var hovered = board.Items.LastOrDefault(i => nodes.ContainsKey(i) && RectFor(i).Contains(mouse)); var target = hovered ?? primary; var center = target == null ? mouse : Center(RectFor(target)); ZoomAt(scale.ScaleX * (e.Delta > 0 ? 1.12 : 1 / 1.12), center); e.Handled = true; };
-        viewport.PreviewMouseDown += (_, e) => { if (e.ChangedButton != MouseButton.Middle) return; panning = true; panStart = e.GetPosition(viewport); panX = translation.X; panY = translation.Y; viewport.CaptureMouse(); e.Handled = true; };
+        viewport.PreviewMouseWheel += (_, e) => { autoFit=false; var mouse = e.GetPosition(canvas); var hovered = board.Items.LastOrDefault(i => nodes.ContainsKey(i) && RectFor(i).Contains(mouse)); var target = hovered ?? primary; var center = target == null ? mouse : Center(RectFor(target)); ZoomAt(scale.ScaleX * (e.Delta > 0 ? 1.12 : 1 / 1.12), center); e.Handled = true; };
+        viewport.PreviewMouseDown += (_, e) => { if (e.ChangedButton != MouseButton.Middle) return; autoFit=false; panning = true; panStart = e.GetPosition(viewport); panX = translation.X; panY = translation.Y; viewport.CaptureMouse(); e.Handled = true; };
         viewport.PreviewMouseMove += (_, e) => { if (!panning) return; var p = e.GetPosition(viewport); translation.X = panX + p.X - panStart.X; translation.Y = panY + p.Y - panStart.Y; };
         viewport.PreviewMouseUp += (_, e) => { if (e.ChangedButton == MouseButton.Middle && panning) { panning = false; viewport.ReleaseMouseCapture(); e.Handled = true; } };
         viewport.MouseLeftButtonDown += (_, e) => { if (!ReferenceEquals(e.OriginalSource, canvas) && !ReferenceEquals(e.OriginalSource, viewport)) return; Focus(); selecting = true; marqueeStart = e.GetPosition(canvas); marqueeBase = Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ? selected.ToHashSet() : []; if (marqueeBase.Count == 0) selected.Clear(); marquee.Visibility = Visibility.Visible; SetMarquee(new Rect(marqueeStart, marqueeStart)); viewport.CaptureMouse(); Highlight(); e.Handled = true; };
@@ -57,9 +86,15 @@ public sealed partial class BoardView : UserControl, IDisposable
         timer.Tick += (_, _) => { timer.Stop(); Save(); }; store.BoardChanged += OnBoardChanged;
         AllowDrop = true; DragOver += (_, e) => { e.Effects = e.Data.GetDataPresent("ReferenceDesk.Assets") || e.Data.GetDataPresent(DataFormats.FileDrop) || e.Data.GetDataPresent(DataFormats.Bitmap) || e.Data.GetDataPresent("PNG") ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
         Drop += async (_, e) => { var point = e.GetPosition(canvas); e.Handled = true; if (e.Data.GetData("ReferenceDesk.Assets") is string[] ids) AddAssets(ids, point); else await PasteData(e.Data, point); };
-        ConfigurePreviews(); Reload(); history = store.History(board); ConfigureActions(bar); SetZoom(1); Loaded += (_, _) => Fit();
+        ConfigurePreviews(); Reload(); history = store.History(board); ConfigureActions(tools);
+        if(openFloating!=null) {
+            Divider();
+            tools.Children.Add(Tool("pin","独立悬浮白板",(_,_)=>openFloating(false)));
+            tools.Children.Add(Tool("full","最大化白板",(_,_)=>openFloating(true)));
+        }
+        SetZoom(1); Loaded += (_, _) => Fit();
     }
-    void ToggleSnap(bool value) { if (board.SnapEnabled == value) return; board.SnapEnabled = value; ClearGuides(); Changed(); }
+    void ToggleSnap(bool value) { if (board.SnapEnabled == value) return; board.SnapEnabled = value; Active(snapToggle,value); ClearGuides(); Changed(); }
     IReadOnlyList<BoardItem> Targets() => board.Items.Where(i => nodes.ContainsKey(i) && selected.Contains(i)).ToList();
     ContextMenu Operations()
     {
@@ -102,13 +137,13 @@ public sealed partial class BoardView : UserControl, IDisposable
             if (!item.IsText && node.Child is Grid body && body.Children[0] is TextBlock title) { title.Text = MediaKind.Of(asset!) + "  " + asset!.Name; title.ToolTip = asset.Name; }
             if (item.IsText) ApplyText(item, node);
         }
-        if (primary != null && !nodes.ContainsKey(primary)) primary = selected.LastOrDefault(); snapToggle.IsChecked = board.SnapEnabled; Highlight();
+        if (primary != null && !nodes.ContainsKey(primary)) primary = selected.LastOrDefault(); boardName.Text=board.Name; boardName.ToolTip=board.Name; Active(snapToggle,board.SnapEnabled); Highlight();
         UpdateHistoryButtons();
         SchedulePreviews();
     }
     Border CreateNode(BoardItem item, Asset asset)
     {
-        var node = new Border { BorderThickness = new Thickness(1), BorderBrush = Brushes.Transparent, Background = new SolidColorBrush(Color.FromRgb(33, 34, 41)) };
+        var node = new Border { BorderThickness = new Thickness(1), BorderBrush = Brushes.Transparent, Background = Brushes.Transparent };
         var body = new Grid { ClipToBounds = true }; body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(24) }); body.RowDefinitions.Add(new RowDefinition()); node.Child = body;
         var title = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, Padding = new Thickness(7, 3, 7, 3), FontSize = 10, Background = new SolidColorBrush(Color.FromRgb(44, 46, 54)), Cursor = Cursors.SizeAll }; body.Children.Add(title);
         FrameworkElement media;
@@ -135,6 +170,8 @@ public sealed partial class BoardView : UserControl, IDisposable
         AddHandle(body, item, node, ResizeEdges.Left, HorizontalAlignment.Left, VerticalAlignment.Stretch); AddHandle(body, item, node, ResizeEdges.Right, HorizontalAlignment.Right, VerticalAlignment.Stretch);
         AddHandle(body, item, node, ResizeEdges.Top, HorizontalAlignment.Stretch, VerticalAlignment.Top); AddHandle(body, item, node, ResizeEdges.Bottom, HorizontalAlignment.Stretch, VerticalAlignment.Bottom);
         foreach (var (edges, horizontal, vertical) in new[] { (ResizeEdges.Left | ResizeEdges.Top, HorizontalAlignment.Left, VerticalAlignment.Top), (ResizeEdges.Right | ResizeEdges.Top, HorizontalAlignment.Right, VerticalAlignment.Top), (ResizeEdges.Left | ResizeEdges.Bottom, HorizontalAlignment.Left, VerticalAlignment.Bottom), (ResizeEdges.Right | ResizeEdges.Bottom, HorizontalAlignment.Right, VerticalAlignment.Bottom) }) AddHandle(body, item, node, edges, horizontal, vertical);
+        node.MouseEnter+=(_,_)=>UpdateChrome(item,node);
+        node.MouseLeave+=(_,_)=>UpdateChrome(item,node);
         node.PreviewMouseRightButtonDown += (_, _) => Select(item, asset, true, true);
         node.PreviewMouseDown += (_, e) =>
         {
@@ -187,7 +224,16 @@ public sealed partial class BoardView : UserControl, IDisposable
         if (additive && !preserve && selected.Contains(item)) selected.Remove(item); else { if (!additive && !selected.Contains(item)) selected.Clear(); selected.Add(item); }
         primary = selected.Contains(item) ? item : selected.LastOrDefault(); Highlight(); if (selected.Count == 1 && asset != null) AssetSelected?.Invoke(asset); if (focus) Focus();
     }
-    void Highlight() { foreach (var pair in nodes) pair.Value.BorderBrush = selected.Contains(pair.Key) ? Brushes.LightSteelBlue : Brushes.Transparent; selectionText.Text = selected.Count > 0 ? $"{selected.Count} 项" : ""; UpdateGroupHandles(); }
+    void UpdateChrome(BoardItem item,Border node)
+    {
+        bool active=selected.Contains(item);
+        node.BorderBrush=active ? Brushes.LightSteelBlue : Brushes.Transparent;
+        if(node.Child is not Grid body) return;
+        double opacity=active || node.IsMouseOver ? 1 : 0;
+        if(!item.IsText) body.Children[0].Opacity=opacity;
+        foreach(var child in body.Children) if(child is Thumb handle) handle.Opacity=opacity;
+    }
+    void Highlight() { foreach (var pair in nodes) UpdateChrome(pair.Key,pair.Value); selectionText.Text = selected.Count > 0 ? $"{selected.Count} 项" : ""; UpdateGroupHandles(); }
     void SetMarquee(Rect bounds) { Canvas.SetLeft(marquee, bounds.X); Canvas.SetTop(marquee, bounds.Y); marquee.Width = bounds.Width; marquee.Height = bounds.Height; marquee.StrokeThickness = 1 / scale.ScaleX; }
     static Rect RectFor(BoardItem item) => new(item.X, item.Y, item.Width, Math.Max(item.IsText ? 36 : 84, item.Height));
     static void SetRect(BoardItem item, Rect rect) { item.X = rect.X; item.Y = rect.Y; item.Width = rect.Width; item.Height = rect.Height; }
@@ -200,16 +246,16 @@ public sealed partial class BoardView : UserControl, IDisposable
     void ClearGuides() { foreach (var line in guides) canvas.Children.Remove(line); guides.Clear(); }
     void ApplyGrid(bool show)
     {
-        var group = new DrawingGroup(); group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(29, 30, 35)), null, new RectangleGeometry(new Rect(0, 0, 24, 24)))); if (show) group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(66, 68, 80)), null, new EllipseGeometry(new Point(12, 12), .8, .8)));
+        var group = new DrawingGroup(); group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(30, 30, 32)), null, new RectangleGeometry(new Rect(0, 0, 24, 24)))); if (show) group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(65, 65, 68)), null, new EllipseGeometry(new Point(12, 12), .8, .8)));
         decoration.Background = new DrawingBrush(group) { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, 24, 24), ViewportUnits = BrushMappingMode.Absolute, Stretch = Stretch.None };
     }
-    void SetZoom(double value) => ZoomAt(value, primary == null ? WorldCenter() : Center(RectFor(primary)));
+    void SetZoom(double value) { autoFit=false; ZoomAt(value, primary == null ? WorldCenter() : Center(RectFor(primary))); }
     static Point Center(Rect rect) => new(rect.X+rect.Width/2, rect.Y+rect.Height/2);
     Point WorldCenter() => new((viewport.ActualWidth/2-translation.X)/scale.ScaleX,(viewport.ActualHeight/2-translation.Y)/scale.ScaleY);
     void ZoomAt(double value, Point anchor) { double next=Math.Clamp(value,.01,12), previous=scale.ScaleX; translation.X += anchor.X*(previous-next);translation.Y += anchor.Y*(previous-next);scale.ScaleX=scale.ScaleY=next;zoom.Text=$"{next:P0}"; UpdateGroupHandles(); }
-    void Fit() { if (viewport.ActualWidth <= 0) return; var items = nodes.Keys.ToList(); if(items.Count==0){scale.ScaleX=scale.ScaleY=1;translation.X=viewport.ActualWidth/2;translation.Y=viewport.ActualHeight/2;return;} var rect = BoardGeometry.Bounds(items.Select(RectFor)); ZoomAt(Math.Min(1,Math.Min((viewport.ActualWidth-60)/(rect.Width+40),(viewport.ActualHeight-60)/(rect.Height+40))),Center(rect)); translation.X=viewport.ActualWidth/2-(rect.X+rect.Width/2)*scale.ScaleX;translation.Y=viewport.ActualHeight/2-(rect.Y+rect.Height/2)*scale.ScaleY; }
+    void Fit() { if (viewport.ActualWidth <= 0 || viewport.ActualHeight <= 0) return; autoFit=true; var items = nodes.Keys.ToList(); if(items.Count==0){scale.ScaleX=scale.ScaleY=1;translation.X=viewport.ActualWidth/2;translation.Y=viewport.ActualHeight/2;return;} var rect = BoardGeometry.Bounds(items.Select(RectFor)); ZoomAt(Math.Min(1,Math.Min((viewport.ActualWidth-60)/(rect.Width+40),(viewport.ActualHeight-60)/(rect.Height+40))),Center(rect)); translation.X=viewport.ActualWidth/2-(rect.X+rect.Width/2)*scale.ScaleX;translation.Y=viewport.ActualHeight/2-(rect.Y+rect.Height/2)*scale.ScaleY; }
     void Remove() { foreach (var item in selected.ToList()) board.Items.Remove(item); selected.Clear(); primary = null; Reload(); Changed(); }
-    void Changed() { if (!gesture) history.Record(); dirty = true; timer.Stop(); timer.Start(); UpdateHistoryButtons(); UpdateGroupHandles(); SchedulePreviews(); store.NotifyBoardChanged(this); }
+    void Changed() { autoFit=false; if (!gesture) history.Record(); dirty = true; timer.Stop(); timer.Start(); UpdateHistoryButtons(); UpdateGroupHandles(); SchedulePreviews(); store.NotifyBoardChanged(this); }
     bool Save() { if (!dirty) return true; try { store.Save(); dirty = false; return true; } catch (Exception ex) { DeskDialog.Show("白板保存失败：" + ex.Message); return false; } }
     public bool Flush() { timer.Stop(); return Save(); }
     public void Dispose() { if (disposed) return; Flush(); disposed = true; ReleasePreviews(); store.BoardChanged -= OnBoardChanged; store.MediaChanged -= ReloadMedia; foreach (var item in nodes.Keys.ToArray()) RemoveNode(item); }

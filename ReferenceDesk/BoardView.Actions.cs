@@ -7,19 +7,15 @@ using System.Windows.Media;
 namespace ReferenceDesk;
 public sealed partial class BoardView
 {
-    readonly Button undo = new() { Content="↶ 上一步", ToolTip="撤销 Ctrl+Z" }, redo = new() { Content="↷ 下一步", ToolTip="重做 Ctrl+Y / Ctrl+Shift+Z" };
     Point contextPoint;
     public event Action<bool>? SavePackageRequested;
     public event Action<string>? OpenPackageRequested;
     void ConfigureActions(WrapPanel bar)
     {
-        bar.Children.Insert(0,undo);bar.Children.Insert(1,redo);undo.Click+=(_,_)=>Undo();redo.Click+=(_,_)=>Redo();
         var export = new Border
         {
-            Padding = new Thickness(9, 6, 9, 6), Margin = new Thickness(4), CornerRadius = new CornerRadius(4),
-            Background = BrushFor("#303B36"), Cursor = Cursors.Hand,
-            Child = new TextBlock { Text = "↗ 按住拖出原文件", IsHitTestVisible = false },
-            ToolTip = "选中素材后，从这里按住左键拖到目标应用"
+            Width=28, Height=28, Margin=new Thickness(1), Background=Brushes.Transparent, Cursor=Cursors.Hand,
+            Child=DeskIcons.Glyph("drag"), ToolTip = "选中素材后，从这里按住左键拖到目标应用"
         };
         Point dragStart = default;
         export.MouseLeftButtonDown += (_, e) =>

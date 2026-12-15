@@ -26,7 +26,7 @@ public sealed partial class MainWindow
         };
     }
     readonly Dictionary<string, Button> colorButtons = [];
-    readonly TextBlock selectionCount = new() { Margin = new Thickness(8), Foreground = Brushes.DarkSeaGreen };
+    readonly TextBlock selectionCount = Caption("");
     string colorFilter = "";
     bool rebuildingAssets, detailsCollapsed;
     bool draggingAssets;
@@ -35,7 +35,7 @@ public sealed partial class MainWindow
     GridLength detailWidth;
     readonly DockPanel detailsContainer = new();
     readonly Button toggleDetails = new() { Content = "› 收起详情" };
-    readonly Dictionary<Board, string> boardNames = [];
+    readonly Dictionary<Board, (string Name,int Count)> boardNames = [];
     void ConfigureFeatures()
     {
         ConfigureBrowsing();
@@ -63,9 +63,11 @@ public sealed partial class MainWindow
         {
             var column = workspace.ColumnDefinitions[6];
             detailsCollapsed = !detailsCollapsed;
-            if (detailsCollapsed) { detailWidth = column.Width; column.MinWidth = 44; column.Width = new GridLength(44); toggleDetails.Content = "‹"; }
-            else { column.MinWidth = 220; column.Width = detailWidth; toggleDetails.Content = "› 收起详情"; }
-            foreach (UIElement child in detailsContainer.Children) if (!ReferenceEquals(child, toggleDetails)) child.Visibility = detailsCollapsed ? Visibility.Collapsed : Visibility.Visible;
+            if (detailsCollapsed) { detailWidth = column.Width; column.MinWidth = 44; column.Width = new GridLength(44);  }
+            else { column.MinWidth = 220; column.Width = detailWidth;  }
+            detailCaption.Visibility=detailsCollapsed ? Visibility.Collapsed : Visibility.Visible;
+            detailBody.Visibility=detailCaption.Visibility;
+            DetailState(selectedAsset!=null ? 1 : assets.SelectedItems.Count);
         };
         categories.PreviewMouseRightButtonDown += (_, e) => SelectContainer(categories, e.OriginalSource as DependencyObject);
         categories.ContextMenuOpening += (_, _) =>
@@ -129,14 +131,14 @@ public sealed partial class MainWindow
             if (assets.IsKeyboardFocusWithin && e.Key == Key.F2) { EditSelected(); e.Handled = true; }
             if (assets.IsKeyboardFocusWithin && e.Key == Key.Delete) { RemoveSelected(); e.Handled = true; }
         };
-        foreach (var board in store.Data.Boards) boardNames[board] = board.Name;
+        foreach (var board in store.Data.Boards) boardNames[board] = (board.Name,board.Items.Count);
         store.BoardChanged += RefreshBoardNames;
         Closed += (_, _) => store.BoardChanged -= RefreshBoardNames;
         Loaded += async (_, _) => { await RebuildColors(); await IndexVideoDurations(); };
     }
     void ApplySort()
     {
-        sort.Content = "排序　" + SortNames[sortField] + (descending ? " ↓" : " ↑");
+        sort.Content = SortNames[sortField] + (descending ? " ↓  ﹀" : " ↑  ﹀");
         RefreshAssets();
         if (sortField == 3) _ = IndexVideoDurations();
     }
@@ -169,9 +171,10 @@ public sealed partial class MainWindow
     IEnumerable<Asset> FindAssets(string[] ids) => store.Data.Assets.Where(a => ids.Contains(a.Id) && a.DeletedAt == null);
     void RefreshBoardNames(object? sender)
     {
-        if (store.Data.Boards.All(b => boardNames.TryGetValue(b, out var name) && name == b.Name) && boardNames.Count == store.Data.Boards.Count) return;
-        boardNames.Clear(); foreach (var board in store.Data.Boards) boardNames[board] = board.Name;
-        boardList.Items.Refresh();
+        if (store.Data.Boards.All(b => boardNames.TryGetValue(b, out var name) && name == (b.Name,b.Items.Count)) && boardNames.Count == store.Data.Boards.Count) return;
+        boardNames.Clear(); foreach (var board in store.Data.Boards) boardNames[board] = (board.Name,board.Items.Count);
+        refreshing=true;
+        try { boardList.Items.Refresh(); } finally { refreshing=false; }
     }
     void AddTag()
     {
@@ -225,7 +228,9 @@ public sealed partial class MainWindow
     void UpdateSelection()
     {
         if (rebuildingAssets) return;
-        var list = SelectedAssets(); selectionCount.Text = list.Count > 0 ? $"已选 {list.Count} 项 · F2 批量编辑 / 拖入分类或标签" : "从空白处拖动框选 · Ctrl / Shift 多选";
+        var list = SelectedAssets();
+        selectionCount.Text=list.Count>0 ? $"已选 {list.Count} / {assets.Items.Count}" : $"{assets.Items.Count} 个素材";
+        DetailState(list.Count);
         if (list.Count == 1) { ShowDetails(list[0]); return; }
         selectedAsset = null; ReleaseDetailsPreview(); name.Clear(); category.Clear(); tags.Clear(); notes.Clear(); favorite.IsChecked = false;
         detailColors.Children.Clear();
@@ -237,11 +242,11 @@ public sealed partial class MainWindow
         rebuildingAssets = true; assets.SelectedItems.Clear();
         var item = assets.Items.Cast<ListBoxItem>().FirstOrDefault(i => ((Asset)i.Tag).Id == asset.Id);
         if (item != null) item.IsSelected = true;
-        rebuildingAssets = false; selectionCount.Text = "已选白板素材 · " + asset.Name; ShowDetails(asset);
+        rebuildingAssets = false; selectionCount.Text = "白板选中 1 项"; ShowDetails(asset);
     }
     UIElement ColorFilters()
     {
-        var panel = new StackPanel(); panel.Children.Add(new TextBlock { Text = "按画面颜色筛选", Foreground = Brushes.DarkSeaGreen, Margin = new Thickness(8, 10, 8, 4) });
+        var panel = new StackPanel();
         var row = new WrapPanel { Margin = new Thickness(4) };
         row.Children.Add(Button("全部", (_, _) => { colorFilter = ""; RefreshAssets(); }));
         row.Children.Add(Button("调色盘…", (_, _) => ShowLivePalette()));

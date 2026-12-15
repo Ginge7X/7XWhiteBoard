@@ -99,7 +99,7 @@ public sealed partial class MainWindow
     }
     void ConfigureTilePanel()
     {
-        var factory = new FrameworkElementFactory(typeof(VirtualizingTilePanel)); factory.SetValue(VirtualizingTilePanel.TileWidthProperty, thumbWidth + 24); factory.SetValue(VirtualizingTilePanel.TileHeightProperty, thumbWidth * .75 + 64);
+        var factory = new FrameworkElementFactory(typeof(VirtualizingTilePanel)); factory.SetValue(VirtualizingTilePanel.TileWidthProperty, thumbWidth + 12); factory.SetValue(VirtualizingTilePanel.TileHeightProperty, thumbWidth * .75 + 55);
         assets.ItemsPanel = new ItemsPanelTemplate(factory); ScrollViewer.SetCanContentScroll(assets, true); VirtualizingPanel.SetIsVirtualizing(assets, true);
     }
     void SetPathLinks(Asset asset)

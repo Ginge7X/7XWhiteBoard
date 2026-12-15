@@ -32,9 +32,16 @@ public sealed partial class MainWindow
     void UpdateLibraryName()
     {
         string name = CurrentLibrary?.Name ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(store.Root));
-        libraryButton.Content = new TextBlock { Text = name + "  ▾", TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 16 };
+        var row=Row(42);
+        Right(row,DeskIcons.Glyph("down",12));
+        row.Children.Add(new Border { Width=26, Height=28, CornerRadius=new CornerRadius(5), Background=Brush("#35475D"),
+            Child=new TextBlock { Text="R", FontSize=16,FontWeight=FontWeights.Bold,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center } });
+        var labels=new StackPanel { VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(7,0,0,0) };
+        labels.Children.Add(new TextBlock { Text=name, FontWeight=FontWeights.SemiBold, TextTrimming=TextTrimming.CharacterEllipsis });
+        labels.Children.Add(Caption(store.Data.StorageMode=="Link" ? "引用原文件" : "复制入库"));
+        row.Children.Add(labels); libraryButton.Content=row;
         libraryButton.ToolTip = name + "\n" + store.Root;
-        Title = "ReferenceDesk · " + name + " · 0.7.0";
+        Title = "ReferenceDesk · " + name + " · 0.7.1";
     }
 
     ContextMenu LibraryMenu(bool switcher)
