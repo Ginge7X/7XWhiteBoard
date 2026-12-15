@@ -17,25 +17,8 @@ public sealed class MediaWindow : Window
             catch (Exception ex) { Content = new TextBlock { Text = "无法预览：" + ex.Message, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(30) }; }
             return;
         }
-        var root = new DockPanel(); Content = root;
-        var video = new MediaElement { LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Manual, Stretch = Stretch.Uniform, Source = new Uri(store.PathFor(asset)), Volume = .5 };
-        var bar = new StackPanel { Orientation = Orientation.Horizontal };
-        DockPanel.SetDock(bar, Dock.Bottom); root.Children.Add(bar);
-        bar.Children.Add(MainWindow.Button("播放", (_, _) => video.Play()));
-        bar.Children.Add(MainWindow.Button("暂停", (_, _) => video.Pause()));
-        var seek = new Slider { Width = 420, Minimum = 0, Maximum = 100, Margin = new Thickness(14), VerticalAlignment = VerticalAlignment.Center };
-        bool updating = false;
-        seek.ValueChanged += (_, _) => { if (!updating && video.NaturalDuration.HasTimeSpan) video.Position = TimeSpan.FromSeconds(video.NaturalDuration.TimeSpan.TotalSeconds * seek.Value / 100); };
-        bar.Children.Add(seek);
-        var time = new TextBlock { VerticalAlignment = VerticalAlignment.Center }; bar.Children.Add(time);
-        root.Children.Add(video);
-        Loaded += (_, _) => video.Play();
-        video.MediaOpened += (_, _) => video.Play();
-        video.MediaEnded += (_, _) => video.Pause();
-        video.MediaFailed += (_, e) => MessageBox.Show(this, "系统解码器无法播放此视频，原文件已保留。可使用外部播放器。\n" + e.ErrorException.Message);
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
-        timer.Tick += (_, _) => { if (!video.NaturalDuration.HasTimeSpan) return; updating = true; seek.Value = video.Position.TotalSeconds / Math.Max(1, video.NaturalDuration.TimeSpan.TotalSeconds) * 100; time.Text = $"{video.Position:hh\\:mm\\:ss} / {video.NaturalDuration.TimeSpan:hh\\:mm\\:ss}"; updating = false; };
-        timer.Start(); Closed += (_, _) => { timer.Stop(); video.Close(); };
+        var player = new VideoPlayerControl(store, asset, autoPlay: true); Content = player;
+        Closed += (_, _) => player.Dispose();
     }
 }
 public static class VideoPreview

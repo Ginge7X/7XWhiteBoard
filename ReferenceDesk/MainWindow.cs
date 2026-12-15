@@ -6,7 +6,7 @@ using System.Windows.Media;
 using Microsoft.Win32;
 
 namespace ReferenceDesk;
-public sealed class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
     readonly LibraryStore store;
     readonly TextBox search = new(), name = new(), category = new(), tags = new(), notes = new();
@@ -14,10 +14,9 @@ public sealed class MainWindow : Window
     readonly ListBox categories = new(), assets = new() { SelectionMode = SelectionMode.Extended };
     readonly ListBox boardList = new() { DisplayMemberPath = "Name", MaxHeight = 190 };
     readonly StackPanel tagList = new();
-    readonly ComboBox sort = new() { ItemsSource = new[] { "最新导入", "最早导入", "名称 A → Z", "名称 Z → A", "文件大小" }, SelectedIndex = 0 };
     readonly Image preview = new() { Height = 175, Stretch = Stretch.Uniform, Margin = new Thickness(8) };
     readonly WrapPanel keyframes = new();
-    readonly TextBlock info = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8), Foreground = Brushes.DarkGray };
+    readonly TextBox info = new() { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8), Padding = new Thickness(0), BorderThickness = new Thickness(0), Background = Brushes.Transparent, Foreground = Brushes.DarkGray };
     readonly TextBlock status = new() { Margin = new Thickness(14, 8, 14, 8), Foreground = Brushes.DarkSeaGreen };
     readonly TextBlock heading = new() { Text = "全部素材", FontSize = 24, FontWeight = FontWeights.SemiBold, Margin = new Thickness(8, 12, 8, 4) };
     readonly Grid workspace = new();
@@ -35,7 +34,7 @@ public sealed class MainWindow : Window
     public MainWindow(LibraryStore store)
     {
         this.store = store;
-        Title = "ReferenceDesk · " + Path.GetFileName(store.Root) + " · 0.2.0";
+        Title = "ReferenceDesk · " + Path.GetFileName(store.Root) + " · 0.3.0";
         Width = Math.Min(1550, SystemParameters.WorkArea.Width - 40); Height = Math.Min(930, SystemParameters.WorkArea.Height - 40); MinWidth = 1050; MinHeight = 640;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var root = new DockPanel(); Content = root;
@@ -56,48 +55,65 @@ public sealed class MainWindow : Window
         Put(new ScrollViewer { Content = nav, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, 0);
         nav.Children.Add(new TextBlock { Text = "我的素材库", FontSize = 17, Margin = new Thickness(8, 10, 8, 4) });
         nav.Children.Add(new TextBlock { Text = store.Data.StorageMode == "Link" ? "引用原文件 · 路径不会迁移" : "复制入库 · 原素材保留", Foreground = Brush("#899684"), Margin = new Thickness(8, 0, 0, 12) });
-        foreach (var mode in new[] { "全部素材", "图片", "视频", "★ 收藏", "未分类" }) nav.Children.Add(Button(mode, (_, _) => { filterMode = mode; categoryFilter = tagFilter = ""; RefreshAssets(); }));
+        foreach (var mode in new[] { "全部素材", "图片", "视频", "★ 收藏", "未分类", "离线文件", "垃圾桶" }) nav.Children.Add(Button(mode, (_, _) => { filterMode = mode; categoryFilter = tagFilter = colorFilter = ""; RefreshAssets(); }));
         nav.Children.Add(Label("创作白板")); nav.Children.Add(boardList);
         boardList.SelectionChanged += (_, _) => { if (!refreshing) ShowBoard(); };
         nav.Children.Add(Button("＋ 新建白板", (_, _) => { var value = Prompt("新建白板", "白板名称"); if (string.IsNullOrWhiteSpace(value)) return; var board = new Board { Name = value }; store.Data.Boards.Add(board); Persist(); RefreshBoards(board); }));
         nav.Children.Add(Label("分类")); categories.MaxHeight = 200; nav.Children.Add(categories);
         categories.SelectionChanged += (_, _) => { if (refreshing || categories.SelectedItem is not string c) return; categoryFilter = c; tagFilter = ""; filterMode = "全部素材"; RefreshAssets(); };
         nav.Children.Add(Button("＋ 新建分类", (_, _) => { var value = Prompt("新建分类", "分类名称"); if (string.IsNullOrWhiteSpace(value)) return; if (!store.Data.Categories.Contains(value)) store.Data.Categories.Add(value); Persist(); RefreshCategories(); }));
-        nav.Children.Add(Label("标签")); nav.Children.Add(tagList);
+        nav.Children.Add(Label("标签")); nav.Children.Add(Button("＋ 新建标签", (_, _) => AddTag())); nav.Children.Add(tagList);
         var listPanel = new DockPanel { Margin = new Thickness(8, 0, 8, 0) }; Put(listPanel, 2);
         var listTools = new StackPanel(); DockPanel.SetDock(listTools, Dock.Top); listPanel.Children.Add(listTools);
         listTools.Children.Add(heading);
         listTools.Children.Add(new TextBlock { Text = "收集此刻的画面，组成下一次创作。", Foreground = Brush("#899684"), Margin = new Thickness(8, 0, 8, 12) });
         search.ToolTip = "搜索名称、分类、标签、备注；空格分隔多个关键词"; search.TextChanged += (_, _) => RefreshAssets(); listTools.Children.Add(search);
-        listTools.Children.Add(sort); sort.SelectionChanged += (_, _) => RefreshAssets();
-        var listBar = new WrapPanel(); listBar.Children.Add(Button("素材列表最大化", (_, _) => ToggleFocus(2)));
+        listTools.Children.Add(sort); listTools.Children.Add(ColorFilters());
+        var listBar = new WrapPanel(); listBar.Children.Add(Button("素材列表最大化", (_, _) => ToggleFocus(2))); listBar.Children.Add(Button("批量编辑", (_, _) => EditSelected())); listBar.Children.Add(Button("恢复", (_, _) => RestoreSelected())); listTools.Children.Add(selectionCount);
         var slider = new Slider { Minimum = 100, Maximum = 240, Value = thumbWidth, Width = 100, Margin = new Thickness(10), ToolTip = "缩略图大小" };
         slider.ValueChanged += (_, _) => { thumbWidth = slider.Value; RefreshAssets(); }; listBar.Children.Add(slider); listTools.Children.Add(listBar);
         var factory = new FrameworkElementFactory(typeof(WrapPanel)); assets.ItemsPanel = new ItemsPanelTemplate(factory);
-        assets.SelectionChanged += (_, _) => { if (assets.SelectedItem is ListBoxItem { Tag: Asset a }) ShowDetails(a); };
+        assets.SelectionChanged += (_, _) => UpdateSelection();
         assets.MouseDoubleClick += (_, _) => { if (selectedAsset != null) new MediaWindow(store, selectedAsset).Show(); };
-        assets.PreviewMouseLeftButtonDown += (_, e) => dragStart = e.GetPosition(assets);
+        assets.PreviewMouseDown += (_, e) =>
+        {
+            if (e.ChangedButton != MouseButton.Left) return;
+            dragStart = e.GetPosition(assets); pendingSingleItem = null;
+            dragSelectionSnapshot = null;
+            if (Keyboard.Modifiers == ModifierKeys.None && assets.SelectedItems.Count > 1 && ItemsControl.ContainerFromElement(assets, e.OriginalSource as DependencyObject) is ListBoxItem item && item.IsSelected) { pendingSingleItem = item; dragSelectionSnapshot = SelectedAssets().Select(a => a.Id).ToHashSet(); e.Handled = true; }
+            if (ItemsControl.ContainerFromElement(assets, e.OriginalSource as DependencyObject) is ListBoxItem) assets.CaptureMouse();
+        };
+        assets.PreviewMouseLeftButtonUp += (_, e) => { if (assets.IsMouseCaptured) assets.ReleaseMouseCapture(); dragSelectionSnapshot = null; if (pendingSingleItem == null) return; assets.SelectedItems.Clear(); pendingSingleItem.IsSelected = true; pendingSingleItem = null; e.Handled = true; };
         assets.MouseMove += (_, e) =>
         {
-            if (e.LeftButton != MouseButtonState.Pressed || (e.GetPosition(assets) - dragStart).Length < 8 || assets.SelectedItems.Count == 0) return;
-            var ids = SelectedAssets().Select(a => a.Id).ToArray();
-            DragDrop.DoDragDrop(assets, new DataObject("ReferenceDesk.Assets", ids), DragDropEffects.Copy);
+            if (draggingAssets || e.LeftButton != MouseButtonState.Pressed || (e.GetPosition(assets) - dragStart).Length < 8 || assets.SelectedItems.Count == 0) return;
+            var ids = dragSelectionSnapshot?.ToArray() ?? SelectedAssets().Select(a => a.Id).ToArray();
+            if (dragSelectionSnapshot != null)
+            {
+                rebuildingAssets = true;
+                foreach (ListBoxItem item in assets.Items) item.IsSelected = dragSelectionSnapshot.Contains(((Asset)item.Tag).Id);
+                rebuildingAssets = false; UpdateSelection();
+            }
+            draggingAssets = true;
+            if (assets.IsMouseCaptured) assets.ReleaseMouseCapture();
+            try { DragDrop.DoDragDrop(assets, new DataObject("ReferenceDesk.Assets", ids), DragDropEffects.Copy); }
+            finally { pendingSingleItem = null; dragSelectionSnapshot = null; draggingAssets = false; }
         };
         listPanel.Children.Add(assets);
         var boardPanel = new DockPanel { Margin = new Thickness(4, 0, 4, 0) }; Put(boardPanel, 4);
         var boardTools = new WrapPanel(); DockPanel.SetDock(boardTools, Dock.Top); boardPanel.Children.Add(boardTools);
         boardTools.Children.Add(Button("＋ 加入选中素材", (_, _) => embedded?.AddAssets(SelectedAssets().Select(a => a.Id))));
-        boardTools.Children.Add(Button("白板最大化", (_, _) => ToggleFocus(4)));
+        boardTools.Children.Add(Button("白板最大化", (_, _) => OpenFloating(true)));
         boardTools.Children.Add(Button("独立悬浮", (_, _) => OpenFloating()));
         boardPanel.Children.Add(boardHost);
-        var details = new StackPanel { Margin = new Thickness(10, 0, 10, 0) }; Put(new ScrollViewer { Content = details, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, 6);
-        details.Children.Add(Label("素材详情")); details.Children.Add(preview); details.Children.Add(keyframes); details.Children.Add(info);
+        var details = new StackPanel { Margin = new Thickness(10, 0, 10, 0) }; Put(detailsContainer, 6); DockPanel.SetDock(toggleDetails, Dock.Top); detailsContainer.Children.Add(toggleDetails); detailsContainer.Children.Add(new ScrollViewer { Content = details, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        details.Children.Add(Label("素材详情")); details.Children.Add(preview); details.Children.Add(keyframes); details.Children.Add(new Expander { Header = "路径与文件信息", IsExpanded = true, Content = info, Margin = new Thickness(4) });
         details.Children.Add(Button("打开 / 播放", (_, _) => { if (selectedAsset != null) new MediaWindow(store, selectedAsset).Show(); }));
-        details.Children.Add(Label("名称")); details.Children.Add(name); details.Children.Add(Label("分类")); details.Children.Add(category);
-        details.Children.Add(Label("标签（逗号分隔）")); details.Children.Add(tags); details.Children.Add(Label("备注"));
-        notes.Height = 90; notes.AcceptsReturn = true; notes.TextWrapping = TextWrapping.Wrap; details.Children.Add(notes); details.Children.Add(favorite);
+        var metadata = new StackPanel(); details.Children.Add(new Expander { Header = "编辑名称、分类与标签", IsExpanded = true, Content = metadata, Margin = new Thickness(4, 10, 4, 4) }); metadata.Children.Add(Label("名称")); metadata.Children.Add(name); metadata.Children.Add(Label("分类")); metadata.Children.Add(category);
+        metadata.Children.Add(Label("标签（逗号分隔）")); metadata.Children.Add(tags); metadata.Children.Add(Label("备注"));
+        notes.Height = 90; notes.AcceptsReturn = true; notes.TextWrapping = TextWrapping.Wrap; metadata.Children.Add(notes); metadata.Children.Add(favorite);
         details.Children.Add(Button("保存素材信息", (_, _) => SaveDetails()));
-        details.Children.Add(Button("从素材库移除", (_, _) => RemoveSelected()));
+        details.Children.Add(Button("移入垃圾桶 / 移除登记", (_, _) => RemoveSelected()));
         AllowDrop = true;
         DragOver += (_, e) => { if (e.Handled) return; e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
         Drop += (_, e) => { if (!e.Handled && e.Data.GetData(DataFormats.FileDrop) is string[] paths) _ = ImportPaths(paths); e.Handled = true; };
@@ -109,7 +125,7 @@ public sealed class MainWindow : Window
             foreach (var window in openBoards.Values.ToArray()) { window.Close(); if (window.IsVisible) { e.Cancel = true; return; } }
             embedded?.Dispose();
         };
-        RefreshCategories(); RefreshBoards(); RefreshAssets();
+        ConfigureFeatures(); RefreshCategories(); RefreshBoards(); RefreshAssets();
     }
     void Put(UIElement child, int column) { Grid.SetColumn(child, column); workspace.Children.Add(child); }
     static SolidColorBrush Brush(string value) => (SolidColorBrush)new BrushConverter().ConvertFromString(value)!;
@@ -132,7 +148,7 @@ public sealed class MainWindow : Window
         else
         {
             for (int i = 0; i < 7; i++) workspace.ColumnDefinitions[i].Width = savedWidths![i];
-            workspace.ColumnDefinitions[0].MinWidth = 150; workspace.ColumnDefinitions[2].MinWidth = 240; workspace.ColumnDefinitions[4].MinWidth = 290; workspace.ColumnDefinitions[6].MinWidth = 220;
+            workspace.ColumnDefinitions[0].MinWidth = 150; workspace.ColumnDefinitions[2].MinWidth = 240; workspace.ColumnDefinitions[4].MinWidth = 290; workspace.ColumnDefinitions[6].MinWidth = detailsCollapsed ? 44 : 220;
             foreach (UIElement child in workspace.Children) child.Visibility = Visibility.Visible;
             focusedColumn = -1; WindowState = savedState;
         }
@@ -144,8 +160,8 @@ public sealed class MainWindow : Window
         foreach (var c in store.Data.Categories.Concat(store.Data.Assets.Select(a => a.Category)).Where(c => c.Length > 0).Distinct().Order()) categories.Items.Add(c);
         if (old != null) categories.SelectedItem = old;
         tagList.Children.Clear();
-        foreach (var tag in store.Data.Assets.SelectMany(a => a.Tags.Split(new[] { ',', '，', ';', '；' }, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)).Distinct().Order())
-            tagList.Children.Add(Button("# " + tag, (_, _) => { tagFilter = tag; categoryFilter = ""; filterMode = "全部素材"; RefreshAssets(); }));
+        foreach (var tag in store.Data.Tags.Concat(store.Data.Assets.Where(a => a.DeletedAt == null).SelectMany(a => BatchEditDialog.SplitTags(a.Tags))).Distinct().Order())
+            tagList.Children.Add(TagButton(tag));
         refreshing = false; RefreshAssets();
     }
     void RefreshBoards(Board? board = null)
@@ -158,16 +174,18 @@ public sealed class MainWindow : Window
     {
         embedded?.Dispose(); embedded = null;
         if (boardList.SelectedItem is not Board board) return;
-        embedded = new BoardView(store, board); embedded.AssetSelected += ShowDetails; boardHost.Content = embedded;
+        embedded = new BoardView(store, board); embedded.AssetSelected += SelectFromBoard; boardHost.Content = embedded;
     }
     List<Asset> SelectedAssets() => assets.SelectedItems.Cast<ListBoxItem>().Select(i => (Asset)i.Tag).ToList();
     void RefreshAssets()
     {
-        var selected = SelectedAssets().Select(a => a.Id).ToHashSet(); assets.Items.Clear();
+        var selected = SelectedAssets().Select(a => a.Id).ToHashSet(); rebuildingAssets = true; assets.Items.Clear();
         var words = search.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        IEnumerable<Asset> list = sort.SelectedIndex switch { 1 => store.Data.Assets.OrderBy(a => a.Imported), 2 => store.Data.Assets.OrderBy(a => a.Name), 3 => store.Data.Assets.OrderByDescending(a => a.Name), 4 => store.Data.Assets.OrderByDescending(a => a.Size), _ => store.Data.Assets.OrderByDescending(a => a.Imported) };
+        IEnumerable<Asset> list = sortOrder switch { 1 => store.Data.Assets.OrderBy(a => a.Imported), 2 => store.Data.Assets.OrderBy(a => a.Name), 3 => store.Data.Assets.OrderByDescending(a => a.Name), 4 => store.Data.Assets.OrderByDescending(a => a.Size), _ => store.Data.Assets.OrderByDescending(a => a.Imported) };
         foreach (var a in list)
         {
+            if ((a.DeletedAt != null) != (filterMode == "垃圾桶")) continue;
+            if (filterMode == "离线文件" && File.Exists(store.PathFor(a)) || colorFilter.Length > 0 && !a.Colors.Contains(colorFilter)) continue;
             if (filterMode == "★ 收藏" && !a.Favorite || filterMode == "图片" && a.Kind != "Image" || filterMode == "视频" && a.Kind != "Video" || filterMode == "未分类" && a.Category.Length > 0 || categoryFilter.Length > 0 && a.Category != categoryFilter || tagFilter.Length > 0 && !a.Tags.Split(new[] { ',', '，', ';', '；' }, StringSplitOptions.TrimEntries).Contains(tagFilter)) continue;
             if (!words.All(w => $"{a.Name} {a.Category} {a.Tags} {a.Notes}".Contains(w, StringComparison.OrdinalIgnoreCase))) continue;
             var card = new StackPanel { Width = thumbWidth };
@@ -177,6 +195,7 @@ public sealed class MainWindow : Window
             card.Children.Add(new TextBlock { Text = (a.Kind == "Video" ? "VIDEO" : Path.GetExtension(a.File).TrimStart('.').ToUpperInvariant()) + $"  ·  {a.Size / 1024.0:N0} KB", FontSize = 10, Foreground = Brush("#899684") });
             var item = new ListBoxItem { Content = card, Tag = a }; assets.Items.Add(item); item.IsSelected = selected.Contains(a.Id);
         }
+        rebuildingAssets = false; UpdateSelection(); foreach (var pair in colorButtons) { pair.Value.BorderBrush = pair.Key == colorFilter ? Brushes.White : Brushes.Transparent; pair.Value.BorderThickness = new Thickness(2); }
         heading.Text = categoryFilter.Length > 0 ? categoryFilter : tagFilter.Length > 0 ? "# " + tagFilter : filterMode;
         status.Text = $"{assets.Items.Count} 项 / 共 {store.Data.Assets.Count} 项   ·   {(store.Data.StorageMode == "Link" ? "引用模式" : "复制模式")}   ·   {store.Root}";
     }
@@ -184,7 +203,7 @@ public sealed class MainWindow : Window
     {
         selectedAsset = asset;
         name.Text = asset.Name; category.Text = asset.Category; tags.Text = asset.Tags; notes.Text = asset.Notes; favorite.IsChecked = asset.Favorite;
-        info.Text = $"{(asset.Kind == "Video" ? "视频" : "图片")} · {asset.Size / 1024.0:N0} KB\n{(asset.Linked ? "引用原文件" : "库内副本")}\n{store.PathFor(asset)}" + (asset.PreviewError.Length > 0 ? "\n" + asset.PreviewError : "");
+        info.Text = $"{(asset.Kind == "Video" ? "视频" : "图片")} · {asset.Size / 1024.0:N0} KB\n{(asset.Linked ? "引用原文件" : "库内副本")}\n库路径：{store.Root}\n保存路径：{store.PathFor(asset)}\n原始路径：{(asset.OriginalPath.Length > 0 ? asset.OriginalPath : asset.Linked ? store.PathFor(asset) : "旧版未记录")}\n分类：{(asset.Category.Length > 0 ? asset.Category : "未分类")}\n标签：{asset.Tags}\n颜色：{string.Join("、", asset.Colors)}" + (asset.PreviewError.Length > 0 ? "\n" + asset.PreviewError : "");
         try { preview.Source = LibraryStore.LoadImage(store.PreviewPath(asset)); } catch { preview.Source = null; }
         keyframes.Children.Clear();
         if (asset.Kind == "Video")
@@ -198,7 +217,8 @@ public sealed class MainWindow : Window
     }
     void SaveDetails()
     {
-        if (selectedAsset is not Asset a) return;
+        if (SelectedAssets().Count > 1) { EditSelected(); return; }
+        if (selectedAsset is not Asset a || a.DeletedAt != null) return;
         a.Name = name.Text.Trim(); a.Category = category.Text.Trim(); a.Tags = tags.Text.Trim(); a.Notes = notes.Text; a.Favorite = favorite.IsChecked == true;
         Persist(); RefreshCategories(); store.NotifyBoardChanged(this); ShowDetails(a);
     }
@@ -207,7 +227,7 @@ public sealed class MainWindow : Window
         var dialog = new OpenFileDialog { Multiselect = true, Filter = "图片与视频|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.webp;*.avif;*.heic;*.mp4;*.mov;*.m4v;*.avi;*.wmv;*.mkv;*.webm" };
         if (dialog.ShowDialog() == true) _ = ImportPaths(dialog.FileNames);
     }
-    async Task ImportPaths(string[] paths)
+    async Task ImportPaths(string[] paths, string? importCategory = null, string? importTag = null)
     {
         if (importing) return;
         int added = 0, skipped = 0; var errors = new List<string>(); var previews = new List<Asset>();
@@ -225,7 +245,13 @@ public sealed class MainWindow : Window
                 await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
                 try
                 {
-                    var a = store.Import(files[i], categoryFilter);
+                    var a = store.Import(files[i], importCategory ?? categoryFilter, out var duplicate);
+                    var target = a ?? duplicate;
+                    if (target != null && target.DeletedAt == null)
+                    {
+                        if (importCategory != null) target.Category = importCategory;
+                        if (importTag != null) target.Tags = BatchEditDialog.JoinTags(target.Tags, importTag);
+                    }
                     if (a == null) skipped++; else { added++; if (a.Kind == "Video") previews.Add(a); }
                 }
                 catch (Exception ex) { errors.Add(Path.GetFileName(files[i]) + ": " + ex.Message); }
@@ -235,7 +261,7 @@ public sealed class MainWindow : Window
             foreach (var video in previews)
             {
                 status.Text = "正在提取视频 10% / 50% / 90% 关键帧 · " + video.Name;
-                if (!await VideoPreview.Generate(store, video)) video.PreviewError = "系统解码器不支持此视频的预览；原文件已保留，可用外部播放器打开。";
+                if (!await VideoPreview.Generate(store, video)) video.PreviewError = "系统解码器不支持此视频的预览；原文件已保留，可用外部播放器打开。"; else ColorIndex.Update(store, video);
             }
         }
         catch (Exception ex) { errors.Add(ex.Message); }
@@ -245,21 +271,25 @@ public sealed class MainWindow : Window
     }
     void RemoveSelected()
     {
-        var list = SelectedAssets();
-        if (list.Count == 0 || MessageBox.Show(this, $"移除 {list.Count} 项素材及其白板引用？\n原素材和库内副本均保留。", "移除", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        var list = SelectedAssets(); if (list.Count == 0 && selectedAsset != null) list.Add(selectedAsset); if (list.Count == 0) return;
+        if (filterMode != "垃圾桶")
+        {
+            try { store.Trash(list); RefreshCategories(); } catch (Exception ex) { MessageBox.Show(this, "保存失败：" + ex.Message); }
+            return;
+        }
+        if (MessageBox.Show(this, $"永久移除 {list.Count} 项素材的登记？原文件及库内副本保留，但白板引用将清除。", "永久移除登记", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         foreach (var a in list) { store.Data.Assets.Remove(a); foreach (var b in store.Data.Boards) b.Items.RemoveAll(i => i.AssetId == a.Id); }
-        selectedAsset = null; preview.Source = null; name.Clear(); category.Clear(); tags.Clear(); notes.Clear(); info.Text = "";
         Persist(); store.NotifyBoardChanged(this); RefreshCategories();
     }
-    void OpenFloating()
+    void OpenFloating(bool maximize = false)
     {
         if (boardList.SelectedItem is not Board board) return;
         embedded?.Flush();
         if (!openBoards.TryGetValue(board, out var window))
         {
-            window = new BoardWindow(store, board); openBoards.Add(board, window); window.View.AssetSelected += ShowDetails; window.Closed += (_, _) => openBoards.Remove(board);
+            window = new BoardWindow(store, board); openBoards.Add(board, window); window.View.AssetSelected += SelectFromBoard; window.Closed += (_, _) => openBoards.Remove(board);
         }
-        window.Show(); window.Activate();
+        window.Present(maximize);
     }
     void SwitchLibrary()
     {
@@ -273,7 +303,7 @@ public sealed class MainWindow : Window
     {
         using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("ReferenceDesk.THIRD-PARTY-NOTICES.txt");
         using var reader = new StreamReader(stream!);
-        var text = "ReferenceDesk 0.2.0 · Windows x64\n本地参考素材库与悬浮白板\n\n第三方组件许可\n\n" + reader.ReadToEnd();
+        var text = "ReferenceDesk 0.3.0 · Windows x64\n本地参考素材库与悬浮白板\n\n第三方组件许可\n\n" + reader.ReadToEnd();
         new Window { Owner = this, Title = "关于 ReferenceDesk · 开源许可", Width = 760, Height = 580, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new TextBox { Text = text, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(16) } }.ShowDialog();
     }

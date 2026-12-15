@@ -1,18 +1,18 @@
 # SQLite 迁移计划
 
-0.2.0 继续使用 JSON，不包含 SQLite 驱动或自动切换。先建立稳定的数据与媒体边界，避免下一阶段迁移时重新导入文件。
+0.3.0 继续使用 JSON，不包含 SQLite 驱动或自动切换。先建立稳定的数据与媒体边界，避免下一阶段迁移时重新导入文件。
 
 ## 已完成的准备
 
 - `ILibraryRepository.Load / Save` 隔离物理存储；`JsonLibraryRepository` 负责版本读取、原子替换、落盘和备份。
-- schema version 2：素材和白板有持久 UUID；白板引用素材 UUID，排列顺序对应堆叠顺序。
+- schema version 3：素材和白板有持久 UUID；白板引用素材 UUID，排列顺序对应堆叠顺序。
 - `Asset.File` 保存库内相对路径或外部绝对引用；`Linked` 标识素材的存储方式。媒体保持原字节，预览为可重建缓存。
 - 第一版无 Kind / Linked / StorageMode 的记录默认按图片 / 库内副本 / Copy 读取。旧白板首次升级赋予 ID，保存后稳定。
 - 素材库持有独占文件锁，防止不同进程同时修改。
 
 ## 建议表结构
 
-`library_meta(schema_version, storage_mode)`；`assets(id, file, name, kind, linked, hash, size, imported, favorite, category_id, notes, preview_error)`；`categories(id, name)`；`tags(id, name)`；`asset_tags(asset_id, tag_id)`；`boards(id, name)`；`board_items(id, board_id, asset_id, x, y, width, z_order)`。
+`library_meta(schema_version, storage_mode)`；`assets(id, file, name, kind, linked, hash, size, imported, favorite, category_id, notes, original_path, deleted_at, preview_error)`；`categories(id, name)`；`tags(id, name)`；`asset_tags(asset_id, tag_id)`；`boards(id, name)`；`board_items(id, board_id, asset_id, x, y, width, height, keep_aspect, z_order)`。
 
 对 hash、imported、name、category_id 建索引；标签使用连接表；搜索可逐步引入 FTS5。白板条目需要独立 ID，同一素材允许在一块白板出现多次。
 
@@ -25,3 +25,5 @@
 5. 测试空库、第一版/第二版旧库、重复白板引用、缺失文件、外部引用、中文路径、只读目录、磁盘满、事务中断、大型图库。
 
 在 SQLite 版本验收前，用户继续使用现有 JSON 库；更新时选择同一库路径，无需重导素材。
+
+第三版还需迁移空标签、画面颜色索引、软删除时间和独立宽高。垃圾桶中的素材仍被白板引用，迁移时不得丢弃；旧版未记录的原始路径保持为空，不凭空推断。播放会话是内存状态，不写入 JSON 或数据库。

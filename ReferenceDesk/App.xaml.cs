@@ -16,16 +16,28 @@ public partial class App : Application
             if (e.Args.Contains("--self-test"))
             {
                 try { SmokeTests.Run(e.Args.Length > 1 ? e.Args[1] : null); Shutdown(); }
-                catch (Exception ex) { System.IO.File.WriteAllText(System.IO.Path.Combine(AppPaths.BaseDirectory, "self-test-result.txt"), ex.ToString()); Shutdown(1); }
+                catch (Exception ex) { System.IO.File.WriteAllText(System.IO.Path.Combine(AppPaths.BaseDirectory, "self-test-result.txt"), ex.ToString()); Environment.Exit(1); }
                 return;
             }
-            if (e.Args.Length == 2 && e.Args[0] == "--ui-test")
+            if (e.Args.Length >= 2 && e.Args[0] == "--ui-test")
             {
                 store = new LibraryStore(System.IO.Path.Combine(AppPaths.BaseDirectory, "UITestData"), "Link");
                 foreach (var path in System.IO.Directory.EnumerateFiles(e.Args[1])) store.Import(path, "参考图");
+                if (e.Args.Length > 2)
+                {
+                    var video = store.Import(e.Args[2], "视频参考");
+                    if (video != null) video.Name = "Anime confrontation clip";
+                }
+                if (!store.Data.Tags.Contains("Reference")) store.Data.Tags.Add("Reference");
+                if (!store.Data.Categories.Contains("Characters")) store.Data.Categories.Add("Characters");
+                if (!store.Data.Assets.Any(a => a.Name == "Offline reference")) store.Data.Assets.Add(new Asset { Name = "Offline reference", Linked = true, File = System.IO.Path.Combine(AppPaths.BaseDirectory, "missing-reference.png") });
                 if (store.Data.Boards[0].Items.Count == 0)
                     foreach (var asset in store.Data.Assets.Take(5)) { int i = store.Data.Boards[0].Items.Count; store.Data.Boards[0].Items.Add(new BoardItem { AssetId = asset.Id, X = 40 + i % 3 * 310, Y = 40 + i / 3 * 350 }); }
-                store.Save(); MainWindow = new MainWindow(store); ShutdownMode = ShutdownMode.OnMainWindowClose; MainWindow.Show(); return;
+                var clip = store.Data.Assets.FirstOrDefault(a => a.Kind == "Video");
+                if (clip != null && !store.Data.Boards[0].Items.Any(i => i.AssetId == clip.Id)) store.Data.Boards[0].Items.Add(new BoardItem { AssetId = clip.Id, X = 40, Y = 40, Width = 420 });
+                store.Save();
+                if (e.Args.Contains("--prepare")) { store.Dispose(); store = null; Shutdown(); return; }
+                MainWindow = new MainWindow(store); ShutdownMode = ShutdownMode.OnMainWindowClose; MainWindow.Show(); return;
             }
             var settings = e.Args.Contains("--choose-library") ? null : LibrarySettings.Load();
             if (settings == null || !System.IO.Directory.Exists(settings.FullPath))

@@ -6,6 +6,9 @@ using System.Windows.Media.Imaging;
 namespace ReferenceDesk;
 public sealed class Asset
 {
+    public string OriginalPath { get; set; } = "";
+    public List<string> Colors { get; set; } = [];
+    public DateTime? DeletedAt { get; set; }
     public string Kind { get; set; } = "Image";
     public bool Linked { get; set; }
     public string PreviewError { get; set; } = "";
@@ -22,10 +25,14 @@ public sealed class Asset
 }
 public sealed class BoardItem
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public PlaybackSession Playback { get; } = new();
     public string AssetId { get; set; } = "";
     public double X { get; set; }
     public double Y { get; set; }
     public double Width { get; set; } = 280;
+    public double Height { get; set; }
+    public bool KeepAspect { get; set; }
 }
 public sealed class Board
 {
@@ -35,10 +42,11 @@ public sealed class Board
 }
 public sealed class LibraryData
 {
-    public int Version { get; set; } = 2;
+    public int Version { get; set; } = 3;
     public string StorageMode { get; set; } = "Copy";
     public List<Asset> Assets { get; set; } = [];
     public List<string> Categories { get; set; } = [];
+    public List<string> Tags { get; set; } = [];
     public List<Board> Boards { get; set; } = [new() { Name = "场景灵感" }];
 }
 public sealed class LibraryStore : IDisposable
@@ -62,8 +70,17 @@ public sealed class LibraryStore : IDisposable
         catch (IOException) { throw new IOException("这个素材库已被另一个程序实例打开，请先关闭它。"); }
         repository = new JsonLibraryRepository(Root);
         try { Data = repository.Load(); } catch { libraryLock.Dispose(); throw; }
+        if (Data.Version < 3 && System.IO.File.Exists(Path.Combine(Root, "library.json")))
+        {
+            try
+            {
+                var backup = Path.Combine(Root, $"library.v{Data.Version}.backup.json");
+                if (!System.IO.File.Exists(backup)) System.IO.File.Copy(Path.Combine(Root, "library.json"), backup);
+            }
+            catch { libraryLock.Dispose(); throw; }
+        }
         if (!System.IO.File.Exists(Path.Combine(Root, "library.json"))) Data.StorageMode = mode;
-        Data.Version = 2;
+        Data.Version = 3;
         if (Data.Boards.Count == 0) Data.Boards.Add(new());
     }
     public void Save()
@@ -71,13 +88,17 @@ public sealed class LibraryStore : IDisposable
         repository.Save(Data);
     }
     public Asset? Import(string source, string category)
+        => Import(source, category, out _);
+    public Asset? Import(string source, string category, out Asset? duplicate)
     {
+        duplicate = null;
         if (!Extensions.Contains(Path.GetExtension(source).ToLowerInvariant())) return null;
         source = Path.GetFullPath(source);
         using var stream = System.IO.File.OpenRead(source);
         var hash = Convert.ToHexString(SHA256.HashData(stream));
-        if (Data.Assets.Any(a => a.Hash == hash)) return null;
-        var asset = new Asset { Name = Path.GetFileNameWithoutExtension(source), Category = category, Hash = hash, Size = stream.Length,
+        duplicate = Data.Assets.FirstOrDefault(a => a.Hash == hash);
+        if (duplicate != null) return null;
+        var asset = new Asset { OriginalPath = source, Name = Path.GetFileNameWithoutExtension(source), Category = category, Hash = hash, Size = stream.Length,
             Kind = VideoExtensions.Contains(Path.GetExtension(source).ToLowerInvariant()) ? "Video" : "Image", Linked = Data.StorageMode == "Link" };
         asset.File = asset.Linked ? source : Path.Combine("Images", asset.Id + Path.GetExtension(source));
         if (!asset.Linked) System.IO.File.Copy(source, PathFor(asset));
@@ -85,12 +106,14 @@ public sealed class LibraryStore : IDisposable
         // optional codecs affect the preview, not the preservation of the source file.
         if (asset.Kind == "Image")
         {
-            try { _ = LoadImage(PathFor(asset), 32); }
+            try { _ = LoadImage(PathFor(asset), 32); ColorIndex.Update(this, asset); }
             catch (Exception ex) { asset.PreviewError = "预览暂不可用：" + ex.Message; }
         }
         Data.Assets.Add(asset);
         return asset;
     }
+    public void Trash(IEnumerable<Asset> assets) { foreach (var a in assets) a.DeletedAt = DateTime.Now; Save(); NotifyBoardChanged(this); }
+    public void Restore(IEnumerable<Asset> assets) { foreach (var a in assets) a.DeletedAt = null; Save(); NotifyBoardChanged(this); }
     public string PreviewPath(Asset asset) => asset.Kind == "Video" ? Path.Combine(Root, "Previews", asset.Id + ".png") : PathFor(asset);
     public void Dispose() => libraryLock.Dispose();
     public static BitmapImage LoadImage(string path, int width = 360)
