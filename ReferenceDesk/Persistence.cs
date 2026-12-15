@@ -20,7 +20,7 @@ public sealed class JsonLibraryRepository(string root) : ILibraryRepository
         try
         {
             var data = JsonSerializer.Deserialize<LibraryData>(File.ReadAllText(file)) ?? throw new InvalidDataException("空资料库");
-            if (data.Version > 3) throw new InvalidDataException("资料库由更新版本创建，请升级软件。");
+            if (data.Version > 4) throw new InvalidDataException("资料库由更新版本创建，请升级软件。");
             return data;
         }
         catch (Exception ex) { throw new InvalidDataException("资料库无法读取，请保留文件并检查 library.json.bak：" + ex.Message, ex); }

@@ -23,6 +23,7 @@ public sealed partial class MainWindow
     readonly Dictionary<Board, string> boardNames = [];
     void ConfigureFeatures()
     {
+        ConfigureBrowsing();
         sort.Click += (_, _) =>
         {
             var menu = new ContextMenu { PlacementTarget = sort, Placement = PlacementMode.Bottom, MinWidth = 210 };
@@ -84,6 +85,7 @@ public sealed partial class MainWindow
         PreviewKeyDown += (_, e) =>
         {
             if (Keyboard.FocusedElement is TextBoxBase) return;
+            if (embedded?.IsKeyboardFocusWithin == true) return;
             if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) { assets.SelectAll(); assets.Focus(); e.Handled = true; }
             if (assets.IsKeyboardFocusWithin && e.Key == Key.F2) { EditSelected(); e.Handled = true; }
             if (assets.IsKeyboardFocusWithin && e.Key == Key.Delete) { RemoveSelected(); e.Handled = true; }
@@ -161,7 +163,8 @@ public sealed partial class MainWindow
         var list = SelectedAssets(); selectionCount.Text = list.Count > 0 ? $"已选 {list.Count} 项 · F2 批量编辑 / 拖入分类或标签" : "Ctrl+A 全选 · Ctrl / Shift 多选 · 拖入分类、标签或白板";
         if (list.Count == 1) { ShowDetails(list[0]); return; }
         selectedAsset = null; preview.Source = null; keyframes.Children.Clear(); name.Clear(); category.Clear(); tags.Clear(); notes.Clear(); favorite.IsChecked = false;
-        info.Text = list.Count > 1 ? $"已选择 {list.Count} 项素材。点击“批量编辑”修改名称、分类、标签或备注。\n素材库：{store.Root}" : $"素材库：{store.Root}\n请选择素材查看详情。";
+        pathLinks.Children.Clear(); tagPicker.Set(AllTags(), "");
+        info.Text = list.Count > 1 ? $"已选择 {list.Count} 项素材。点击“批量编辑”修改名称、分类、标签或备注。" : "请选择素材查看详情。";
     }
     void SelectFromBoard(Asset asset)
     {
@@ -190,7 +193,7 @@ public sealed partial class MainWindow
         {
             if (importing) break;
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-            if (!IsVisible) return; ColorIndex.Update(store, asset); changed = true;
+            if (!IsVisible) return; await Task.Run(() => ColorIndex.Update(store, asset)); changed = true;
         }
         if (changed && IsVisible) { Persist(); RefreshAssets(); }
     }

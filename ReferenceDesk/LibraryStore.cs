@@ -36,13 +36,14 @@ public sealed class BoardItem
 }
 public sealed class Board
 {
+    public bool SnapEnabled { get; set; } = true;
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "新建白板";
     public List<BoardItem> Items { get; set; } = [];
 }
 public sealed class LibraryData
 {
-    public int Version { get; set; } = 3;
+    public int Version { get; set; } = 4;
     public string StorageMode { get; set; } = "Copy";
     public List<Asset> Assets { get; set; } = [];
     public List<string> Categories { get; set; } = [];
@@ -51,7 +52,7 @@ public sealed class LibraryData
 }
 public sealed class LibraryStore : IDisposable
 {
-    static readonly Dictionary<string, BitmapImage> thumbnails = [];
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, BitmapImage> thumbnails = new();
     public static readonly string[] VideoExtensions = [".mp4", ".mov", ".m4v", ".avi", ".wmv", ".mkv", ".webm"];
     public static readonly string[] Extensions = [".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff", ".webp", ".avif", ".heic", ..VideoExtensions];
     readonly ILibraryRepository repository;
@@ -70,7 +71,7 @@ public sealed class LibraryStore : IDisposable
         catch (IOException) { throw new IOException("这个素材库已被另一个程序实例打开，请先关闭它。"); }
         repository = new JsonLibraryRepository(Root);
         try { Data = repository.Load(); } catch { libraryLock.Dispose(); throw; }
-        if (Data.Version < 3 && System.IO.File.Exists(Path.Combine(Root, "library.json")))
+        if (Data.Version < 4 && System.IO.File.Exists(Path.Combine(Root, "library.json")))
         {
             try
             {
@@ -80,7 +81,7 @@ public sealed class LibraryStore : IDisposable
             catch { libraryLock.Dispose(); throw; }
         }
         if (!System.IO.File.Exists(Path.Combine(Root, "library.json"))) Data.StorageMode = mode;
-        Data.Version = 3;
+        Data.Version = 4;
         if (Data.Boards.Count == 0) Data.Boards.Add(new());
     }
     public void Save()
@@ -140,7 +141,7 @@ public sealed class LibraryStore : IDisposable
         }
         if (width is > 0 and <= 512)
         {
-            if (thumbnails.Count >= 100) thumbnails.Remove(thumbnails.Keys.First());
+            if (thumbnails.Count >= 100 && thumbnails.Keys.FirstOrDefault() is string oldest) thumbnails.TryRemove(oldest, out _);
             thumbnails[key] = result;
         }
         return result;

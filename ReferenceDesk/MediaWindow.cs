@@ -13,6 +13,7 @@ public sealed class MediaWindow : Window
         Title = asset.Name; Width = Math.Min(1000, SystemParameters.WorkArea.Width - 40); Height = Math.Min(780, SystemParameters.WorkArea.Height - 40); WindowStartupLocation = WindowStartupLocation.CenterScreen;
         if (asset.Kind != "Video")
         {
+            if (MediaKind.Of(asset) == "GIF") { var gif = new GifImage(store.PathFor(asset), 1600) { Stretch = Stretch.Uniform }; Content = gif; Loaded += (_, _) => gif.Activate(); Closed += (_, _) => gif.Dispose(); return; }
             try { Content = new Image { Source = LibraryStore.LoadImage(store.PathFor(asset), 0), Stretch = Stretch.Uniform }; }
             catch (Exception ex) { Content = new TextBlock { Text = "无法预览：" + ex.Message, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(30) }; }
             return;

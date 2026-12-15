@@ -50,6 +50,16 @@ internal static class SmokeTests
             BoardLayout.Arrange(layout, "纵向排列"); if (layout[1].Y < layout[0].Y + layout[0].Height || layout[2].X != layout[0].X) throw new Exception("Vertical layout failed");
             BoardLayout.Arrange(layout, "网格排列"); if (layout[2].Y < layout[1].Y + layout[1].Height) throw new Exception("Grid layout overlaps");
             report += "\nPASS: v3 paths/colors/tags/dimensions, trash + restore, deferred seek (1001 moves / 1 commit), shared playback, bulk metadata, non-overlapping layouts.";
+            if (!AssetQuery.Matches(loaded, loadedAsset, "全部素材", "Architecture", "urban", "红", "sample") || AssetQuery.Matches(loaded, loadedAsset, "全部素材", "Other", "", "", "") || AssetQuery.Matches(loaded, loadedAsset, "全部素材", "Architecture", "absent", "", "")) throw new Exception("Category/tag filter intersection failed");
+            var edge = BoardGeometry.Resize(new System.Windows.Rect(100, 100, 200, 150), 40, 20, ResizeEdges.Left | ResizeEdges.Top, false);
+            if (edge.X != 140 || edge.Y != 120 || edge.Right != 300 || edge.Bottom != 250) throw new Exception("Left/top resize anchors failed");
+            var sizeSnap = BoardGeometry.ResizeSnap(new System.Windows.Rect(50,50,100,100), new System.Windows.Rect(50,50,100,198), ResizeEdges.Bottom, false, [new System.Windows.Rect(400,900,250,200)], 4);
+            if (sizeSnap.Bounds.Height != 200) throw new Exception("Height matching snap failed");
+            var moveSnap = BoardGeometry.Move(new System.Windows.Rect(194,100,100,100), [new System.Windows.Rect(300,100,200,150)], 8);
+            if (moveSnap.Bounds.X != 200) throw new Exception("Edge alignment snap failed");
+            var aspect = BoardGeometry.Resize(new System.Windows.Rect(100,100,200,100), 80,0,ResizeEdges.Right,true);
+            if (Math.Abs(aspect.Width / aspect.Height - 2) > .001) throw new Exception("Aspect resize failed");
+            report += "\nPASS: v4 category/tag intersection, four-edge anchors, dimension/edge snapping and locked aspect.";
             if (sources != null)
             {
                 int oldFailures = 0, count = 0, previewFailures = 0;
@@ -69,7 +79,15 @@ internal static class SmokeTests
                 loaded.Save();
                 report += $"\nUSER SOURCES: {count} imported; legacy decoder failures={oldFailures}; new preview failures={previewFailures}; all copies byte-identical.";
             }
-            var main = new MainWindow(loaded); main.Show(); main.Close();
+            var main = new MainWindow(loaded); main.Show(); main.UpdateLayout();
+            var panel = FindPanel(main);
+            if (panel != null && loaded.Data.Assets.Count > 20 && panel.ExtentHeight > panel.ViewportHeight)
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew(); panel.SetVerticalOffset(panel.ExtentHeight); main.UpdateLayout(); watch.Stop();
+                if (panel.VerticalOffset <= 0 || panel.Children.Count >= loaded.Data.Assets.Count) throw new Exception("Tile virtualization / scrolling failed");
+                report += $"\nPASS: first scroll layout {watch.ElapsedMilliseconds} ms; {panel.Children.Count} realized / {loaded.Data.Assets.Count} items.";
+            }
+            main.Close();
             var board = new BoardWindow(loaded, loaded.Data.Boards[0]); board.Show(); board.Close();
             using var linked = new LibraryStore(Path.Combine(root, "Linked"), "Link");
             var linkedAsset = linked.Import(source, "") ?? throw new Exception("Link import failed");
@@ -89,6 +107,16 @@ internal static class SmokeTests
             try { using var duplicate = new LibraryStore(linked.Root); throw new Exception("Lock failed"); } catch (IOException) { }
             File.WriteAllText(Path.Combine(AppPaths.BaseDirectory, "self-test-result.txt"), report);
         }
-        finally { if (Directory.Exists(root) && Path.GetFileName(root).StartsWith("ReferenceDesk-test-")) Directory.Delete(root, true); }
+        finally
+        {
+            if (Directory.Exists(root) && Path.GetFileName(root).StartsWith("ReferenceDesk-test-"))
+                for (int attempt = 0; ; attempt++) { try { Directory.Delete(root, true); break; } catch (IOException) when (attempt < 10) { System.Threading.Thread.Sleep(50); } }
+        }
+    }
+    static VirtualizingTilePanel? FindPanel(System.Windows.DependencyObject root)
+    {
+        if (root is VirtualizingTilePanel panel) return panel;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) if (FindPanel(VisualTreeHelper.GetChild(root, i)) is VirtualizingTilePanel found) return found;
+        return null;
     }
 }

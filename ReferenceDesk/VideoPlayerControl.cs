@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace ReferenceDesk;
@@ -18,24 +19,35 @@ public sealed class VideoPlayerControl : UserControl, IDisposable
     readonly SeekGesture gesture;
     readonly DispatcherTimer ticker = new() { Interval = TimeSpan.FromMilliseconds(200) };
     readonly DispatcherTimer keySeek = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    readonly DispatcherTimer hideTimer = new() { Interval = TimeSpan.FromMilliseconds(220) };
+    readonly StackPanel controls;
+    readonly bool hoverMode;
     bool opened, ready, disposed, muted;
     double pendingSeek;
     public int DecoderSeekCount { get; private set; }
-    public VideoPlayerControl(LibraryStore store, Asset asset, PlaybackSession? shared = null, bool autoPlay = false)
+    public VideoPlayerControl(LibraryStore store, Asset asset, PlaybackSession? shared = null, bool autoPlay = false, bool hoverControls = false)
     {
+        hoverMode = hoverControls;
         source = store.PathFor(asset); session = shared ?? new();
+        gesture = new SeekGesture(value => SeekTo(value));
         session.Register(this);
-        var root = new Grid(); root.RowDefinitions.Add(new RowDefinition()); root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); Content = root;
+        var root = new Grid { ClipToBounds = true }; root.RowDefinitions.Add(new RowDefinition()); if (!hoverMode) root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); Content = root;
         var visual = new Grid { Background = Brushes.Black }; visual.Children.Add(media); visual.Children.Add(poster); root.Children.Add(visual);
         try { poster.Source = LibraryStore.LoadImage(store.PreviewPath(asset), 800); } catch { }
-        var controls = new StackPanel { Background = new SolidColorBrush(Color.FromRgb(25, 32, 32)) }; Grid.SetRow(controls, 1); root.Children.Add(controls);
+        controls = new StackPanel { Background = new SolidColorBrush(Color.FromArgb(240, 25, 32, 32)), VerticalAlignment = VerticalAlignment.Bottom }; Grid.SetRow(controls, hoverMode ? 0 : 1); root.Children.Add(controls);
+        if (hoverMode)
+        {
+            controls.RenderTransform = new TranslateTransform(0, 85); controls.Opacity = 0; controls.IsHitTestVisible = false;
+            MouseEnter += (_, _) => ShowControls(true); MouseLeave += (_, _) => { hideTimer.Stop(); hideTimer.Start(); };
+            GotKeyboardFocus += (_, _) => ShowControls(true);
+            hideTimer.Tick += (_, _) => { hideTimer.Stop(); if (!IsMouseOver && !gesture.Active) ShowControls(false); };
+        }
         var row = new DockPanel(); controls.Children.Add(row);
         play = MainWindow.Button("▶", (_, _) => Toggle()); play.Padding = new Thickness(9, 4, 9, 4); play.ToolTip = "播放 / 暂停"; row.Children.Add(play);
         mute = MainWindow.Button("声音", (_, _) => { muted = !muted; ApplyVolume(); }); mute.Padding = new Thickness(8, 4, 8, 4); DockPanel.SetDock(mute, Dock.Right); row.Children.Add(mute); row.Children.Add(time); controls.Children.Add(seek);
-        gesture = new SeekGesture(value => SeekTo(value));
         seek.Started += () => { keySeek.Stop(); gesture.Begin(seek.Value); media.Pause(); };
         seek.Previewed += value => { gesture.Preview(value); ShowTime(value * Duration); };
-        seek.Committed += () => gesture.End();
+        seek.Committed += () => { gesture.End(); if (hoverMode && !IsMouseOver) { hideTimer.Stop(); hideTimer.Start(); } };
         seek.KeyboardChanged += () => { if (!ready) return; keySeek.Stop(); keySeek.Start(); };
         keySeek.Tick += (_, _) => { keySeek.Stop(); SeekTo(seek.Value); };
         media.MediaOpened += (_, _) => { if (disposed) return; ready = true; seek.IsEnabled = true; poster.Visibility = Visibility.Collapsed; CommitPosition(pendingSeek); ApplyPlayback(); };
@@ -53,6 +65,13 @@ public sealed class VideoPlayerControl : UserControl, IDisposable
         time.Text = "点击 ▶ 播放";
     }
     double Duration => media.NaturalDuration.HasTimeSpan ? media.NaturalDuration.TimeSpan.TotalSeconds : 0;
+    void ShowControls(bool show)
+    {
+        if (!hoverMode || disposed) return; hideTimer.Stop(); controls.IsHitTestVisible = show;
+        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+        controls.BeginAnimation(OpacityProperty, new DoubleAnimation(show ? 1 : 0, TimeSpan.FromMilliseconds(160)) { EasingFunction = easing });
+        ((TranslateTransform)controls.RenderTransform).BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(show ? 0 : Math.Max(80, controls.ActualHeight), TimeSpan.FromMilliseconds(180)) { EasingFunction = easing });
+    }
     void ShowTime(double position) => time.Text = $"{TimeSpan.FromSeconds(Math.Max(0, position)):mm\\:ss} / {TimeSpan.FromSeconds(Duration):mm\\:ss}";
     void Toggle()
     {
@@ -94,6 +113,6 @@ public sealed class VideoPlayerControl : UserControl, IDisposable
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true; gesture.Cancel(); keySeek.Stop(); ticker.Stop(); session.Changed -= OnSession; session.Unregister(this); media.Close();
+        disposed = true; gesture.Cancel(); keySeek.Stop(); hideTimer.Stop(); ticker.Stop(); session.Changed -= OnSession; session.Unregister(this); media.Close();
     }
 }
