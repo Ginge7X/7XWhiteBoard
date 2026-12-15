@@ -6,6 +6,10 @@ using System.Windows.Media.Imaging;
 namespace ReferenceDesk;
 public sealed class Asset
 {
+    public string Kind { get; set; } = "Image";
+    public bool Linked { get; set; }
+    public string PreviewError { get; set; } = "";
+    public long Size { get; set; }
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string File { get; set; } = "";
     public string Name { get; set; } = "";
@@ -25,66 +29,129 @@ public sealed class BoardItem
 }
 public sealed class Board
 {
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "新建白板";
     public List<BoardItem> Items { get; set; } = [];
 }
 public sealed class LibraryData
 {
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 2;
+    public string StorageMode { get; set; } = "Copy";
     public List<Asset> Assets { get; set; } = [];
     public List<string> Categories { get; set; } = [];
     public List<Board> Boards { get; set; } = [new() { Name = "场景灵感" }];
 }
-public sealed class LibraryStore
+public sealed class LibraryStore : IDisposable
 {
-    public static readonly string[] Extensions = [".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff"];
+    static readonly Dictionary<string, BitmapImage> thumbnails = [];
+    public static readonly string[] VideoExtensions = [".mp4", ".mov", ".m4v", ".avi", ".wmv", ".mkv", ".webm"];
+    public static readonly string[] Extensions = [".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff", ".webp", ".avif", ".heic", ..VideoExtensions];
+    readonly ILibraryRepository repository;
+    readonly FileStream libraryLock;
+    public event Action<object?>? BoardChanged;
+    public void NotifyBoardChanged(object? sender) => BoardChanged?.Invoke(sender);
     public string Root { get; }
     public LibraryData Data { get; private set; }
     public string PathFor(Asset asset) => Path.Combine(Root, asset.File);
-    public LibraryStore(string? root = null)
+    public LibraryStore(string? root = null, string mode = "Copy")
     {
-        Root = root ?? Path.Combine(AppContext.BaseDirectory, "Data");
+        Root = root ?? Path.Combine(AppPaths.BaseDirectory, "Data");
         Directory.CreateDirectory(Path.Combine(Root, "Images"));
-        var file = Path.Combine(Root, "library.json");
-        if (System.IO.File.Exists(file))
-        {
-            try { Data = JsonSerializer.Deserialize<LibraryData>(System.IO.File.ReadAllText(file)) ?? throw new InvalidDataException("资料库为空"); }
-            catch (Exception ex) { throw new InvalidDataException("资料库损坏。请保留 Data 文件夹，并从 library.json.bak 恢复。" , ex); }
-        }
-        else Data = new();
+        Directory.CreateDirectory(Path.Combine(Root, "Previews"));
+        try { libraryLock = new FileStream(Path.Combine(Root, ".library.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException) { throw new IOException("这个素材库已被另一个程序实例打开，请先关闭它。"); }
+        repository = new JsonLibraryRepository(Root);
+        try { Data = repository.Load(); } catch { libraryLock.Dispose(); throw; }
+        if (!System.IO.File.Exists(Path.Combine(Root, "library.json"))) Data.StorageMode = mode;
+        Data.Version = 2;
         if (Data.Boards.Count == 0) Data.Boards.Add(new());
     }
     public void Save()
     {
-        var file = Path.Combine(Root, "library.json");
-        var temp = file + ".tmp";
-        System.IO.File.WriteAllText(temp, JsonSerializer.Serialize(Data, new JsonSerializerOptions { WriteIndented = true }));
-        if (System.IO.File.Exists(file)) System.IO.File.Replace(temp, file, file + ".bak");
-        else System.IO.File.Move(temp, file);
+        repository.Save(Data);
     }
     public Asset? Import(string source, string category)
     {
         if (!Extensions.Contains(Path.GetExtension(source).ToLowerInvariant())) return null;
-        // Decode before copying so corrupt or unsupported images never enter the library.
-        _ = LoadImage(source, 32);
+        source = Path.GetFullPath(source);
         using var stream = System.IO.File.OpenRead(source);
         var hash = Convert.ToHexString(SHA256.HashData(stream));
         if (Data.Assets.Any(a => a.Hash == hash)) return null;
-        var asset = new Asset { Name = Path.GetFileNameWithoutExtension(source), Category = category, Hash = hash };
-        asset.File = Path.Combine("Images", asset.Id + Path.GetExtension(source));
-        System.IO.File.Copy(source, PathFor(asset));
+        var asset = new Asset { Name = Path.GetFileNameWithoutExtension(source), Category = category, Hash = hash, Size = stream.Length,
+            Kind = VideoExtensions.Contains(Path.GetExtension(source).ToLowerInvariant()) ? "Video" : "Image", Linked = Data.StorageMode == "Link" };
+        asset.File = asset.Linked ? source : Path.Combine("Images", asset.Id + Path.GetExtension(source));
+        if (!asset.Linked) System.IO.File.Copy(source, PathFor(asset));
+        // Preview decoding must never gate lossless import. Broken metadata and absent
+        // optional codecs affect the preview, not the preservation of the source file.
+        if (asset.Kind == "Image")
+        {
+            try { _ = LoadImage(PathFor(asset), 32); }
+            catch (Exception ex) { asset.PreviewError = "预览暂不可用：" + ex.Message; }
+        }
         Data.Assets.Add(asset);
         return asset;
     }
+    public string PreviewPath(Asset asset) => asset.Kind == "Video" ? Path.Combine(Root, "Previews", asset.Id + ".png") : PathFor(asset);
+    public void Dispose() => libraryLock.Dispose();
     public static BitmapImage LoadImage(string path, int width = 360)
     {
+        var key = path + "|" + System.IO.File.GetLastWriteTimeUtc(path).Ticks + "|" + width;
+        if (width is > 0 and <= 512 && thumbnails.TryGetValue(key, out var cached)) return cached;
+        var bytes = System.IO.File.ReadAllBytes(path);
+        BitmapImage result;
+        try { result = Decode(bytes, width); }
+        catch
+        {
+            try
+            {
+                if (bytes.Length > 2 && bytes[0] == 0xff && bytes[1] == 0xd8) result = Decode(WithoutJpegMetadata(bytes), width);
+                else throw new InvalidDataException();
+            }
+            catch
+            {
+                using var bitmap = SkiaSharp.SKBitmap.Decode(bytes) ?? throw new InvalidDataException("无法解码该文件。原文件已保留。");
+                using var skImage = SkiaSharp.SKImage.FromBitmap(bitmap);
+                using var encoded = skImage.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+                result = Decode(encoded.ToArray(), width);
+            }
+        }
+        if (width is > 0 and <= 512)
+        {
+            if (thumbnails.Count >= 100) thumbnails.Remove(thumbnails.Keys.First());
+            thumbnails[key] = result;
+        }
+        return result;
+    }
+    static BitmapImage Decode(byte[] bytes, int width)
+    {
+        using var stream = new MemoryStream(bytes);
         var image = new BitmapImage();
         image.BeginInit();
         image.CacheOption = BitmapCacheOption.OnLoad;
         if (width > 0) image.DecodePixelWidth = width;
-        image.UriSource = new Uri(Path.GetFullPath(path));
+        image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+        image.StreamSource = stream;
         image.EndInit();
         image.Freeze();
         return image;
+    }
+    // Only the temporary decoder input is stripped; original/copy bytes are unchanged.
+    internal static byte[] WithoutJpegMetadata(byte[] bytes)
+    {
+        using var output = new MemoryStream(); output.Write(bytes, 0, 2);
+        int p = 2;
+        while (p + 3 < bytes.Length && bytes[p] == 0xff)
+        {
+            int begin = p; while (p < bytes.Length && bytes[p] == 0xff) p++;
+            if (p >= bytes.Length) break;
+            byte marker = bytes[p++];
+            if (marker is 0xda or 0xd9) { output.Write(bytes, begin, bytes.Length - begin); return output.ToArray(); }
+            if (p + 1 >= bytes.Length) break;
+            int length = (bytes[p] << 8) | bytes[p + 1];
+            if (length < 2 || p + length > bytes.Length) break;
+            if (marker is not (0xe1 or 0xe2 or 0xed or 0xfe)) output.Write(bytes, begin, p + length - begin);
+            p += length;
+        }
+        throw new InvalidDataException("JPEG 图像数据不完整；已保留原文件，可用外部查看器检查。");
     }
 }
