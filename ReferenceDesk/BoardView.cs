@@ -40,7 +40,7 @@ public sealed partial class BoardView : UserControl, IDisposable
         snapToggle.IsChecked = board.SnapEnabled; snapToggle.Checked += (_, _) => ToggleSnap(true); snapToggle.Unchecked += (_, _) => ToggleSnap(false); bar.Children.Add(snapToggle);
         bar.Children.Add(MainWindow.Button("−", (_, _) => SetZoom(scale.ScaleX / 1.2))); bar.Children.Add(zoom); bar.Children.Add(MainWindow.Button("＋", (_, _) => SetZoom(scale.ScaleX * 1.2))); bar.Children.Add(MainWindow.Button("适合窗口", (_, _) => Fit()));
         var arrange = MainWindow.Button("操作 ▾", (_, _) => { }); arrange.Click += (_, _) => { var menu = Operations(); menu.PlacementTarget = arrange; menu.Placement = PlacementMode.Bottom; menu.IsOpen = true; }; bar.Children.Add(arrange); bar.Children.Add(selectionText);
-        var hint = new TextBlock { Text = "左键框选 · 中键平移 · Ctrl+C 组合图 · Ctrl+V 粘贴 · 拖出文件按钮发送原文件 · 右键文本/拼图", Margin = new Thickness(10, 5, 10, 5), TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DarkSeaGreen }; DockPanel.SetDock(hint, Dock.Bottom); root.Children.Add(hint);
+        var hint = new TextBlock { Text = "左键框选 · 拖外框角整体缩放 · 中键平移 · Ctrl+C 组合图", Margin = new Thickness(10, 5, 10, 5), TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DarkSeaGreen }; DockPanel.SetDock(hint, Dock.Bottom); root.Children.Add(hint);
         var transforms = new TransformGroup(); transforms.Children.Add(scale); transforms.Children.Add(translation); canvas.RenderTransform = transforms; viewport.Children.Add(canvas); decoration.Child = viewport; root.Children.Add(decoration);
         canvas.Children.Add(marquee); Panel.SetZIndex(marquee, int.MaxValue);
         viewport.PreviewMouseWheel += (_, e) => { var mouse = e.GetPosition(canvas); var hovered = board.Items.LastOrDefault(i => nodes.ContainsKey(i) && RectFor(i).Contains(mouse)); var target = hovered ?? primary; var center = target == null ? mouse : Center(RectFor(target)); ZoomAt(scale.ScaleX * (e.Delta > 0 ? 1.12 : 1 / 1.12), center); e.Handled = true; };
@@ -161,7 +161,6 @@ public sealed partial class BoardView : UserControl, IDisposable
         surface.MouseMove += (_, e) =>
         {
             if (!surface.IsMouseCaptured || e.LeftButton != MouseButtonState.Pressed || dragOrigins.Count == 0) return;
-            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && (e.GetPosition(canvas)-start).Length*scale.ScaleX > 8) { surface.ReleaseMouseCapture(); gesture = false; Changed(); DragFiles(surface); return; }
             var p = e.GetPosition(canvas); var initial = BoardGeometry.Bounds(dragOrigins.Values); var group = new Rect(initial.X + p.X - start.X, initial.Y + p.Y - start.Y, initial.Width, initial.Height);
             ClearGuides(); if (board.SnapEnabled && !Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) { var snap = BoardGeometry.Move(group, nodes.Keys.Where(i => !dragOrigins.ContainsKey(i)).Select(RectFor).ToList(), 8 / scale.ScaleX); group = snap.Bounds; DrawGuides(snap.Guides); }
             foreach (var pair in dragOrigins) { pair.Key.X = pair.Value.X + group.X - initial.X; pair.Key.Y = pair.Value.Y + group.Y - initial.Y; ApplyGeometry(pair.Key, nodes[pair.Key]); } Changed();
@@ -175,7 +174,7 @@ public sealed partial class BoardView : UserControl, IDisposable
         if (additive && !preserve && selected.Contains(item)) selected.Remove(item); else { if (!additive && !selected.Contains(item)) selected.Clear(); selected.Add(item); }
         primary = selected.Contains(item) ? item : selected.LastOrDefault(); Highlight(); if (selected.Count == 1 && asset != null) AssetSelected?.Invoke(asset); if (focus) Focus();
     }
-    void Highlight() { foreach (var pair in nodes) pair.Value.BorderBrush = selected.Contains(pair.Key) ? Brushes.DarkSeaGreen : Brushes.Transparent; selectionText.Text = selected.Count > 0 ? $"{selected.Count} 项" : ""; }
+    void Highlight() { foreach (var pair in nodes) pair.Value.BorderBrush = selected.Contains(pair.Key) ? Brushes.DarkSeaGreen : Brushes.Transparent; selectionText.Text = selected.Count > 0 ? $"{selected.Count} 项" : ""; UpdateGroupHandles(); }
     void SetMarquee(Rect bounds) { Canvas.SetLeft(marquee, bounds.X); Canvas.SetTop(marquee, bounds.Y); marquee.Width = bounds.Width; marquee.Height = bounds.Height; marquee.StrokeThickness = 1 / scale.ScaleX; }
     static Rect RectFor(BoardItem item) => new(item.X, item.Y, item.Width, Math.Max(84, item.Height));
     static void SetRect(BoardItem item, Rect rect) { item.X = rect.X; item.Y = rect.Y; item.Width = rect.Width; item.Height = rect.Height; }
@@ -194,10 +193,10 @@ public sealed partial class BoardView : UserControl, IDisposable
     void SetZoom(double value) => ZoomAt(value, primary == null ? WorldCenter() : Center(RectFor(primary)));
     static Point Center(Rect rect) => new(rect.X+rect.Width/2, rect.Y+rect.Height/2);
     Point WorldCenter() => new((viewport.ActualWidth/2-translation.X)/scale.ScaleX,(viewport.ActualHeight/2-translation.Y)/scale.ScaleY);
-    void ZoomAt(double value, Point anchor) { double next=Math.Clamp(value,.01,12), previous=scale.ScaleX; translation.X += anchor.X*(previous-next);translation.Y += anchor.Y*(previous-next);scale.ScaleX=scale.ScaleY=next;zoom.Text=$"{next:P0}"; }
+    void ZoomAt(double value, Point anchor) { double next=Math.Clamp(value,.01,12), previous=scale.ScaleX; translation.X += anchor.X*(previous-next);translation.Y += anchor.Y*(previous-next);scale.ScaleX=scale.ScaleY=next;zoom.Text=$"{next:P0}"; UpdateGroupHandles(); }
     void Fit() { if (viewport.ActualWidth <= 0) return; var items = nodes.Keys.ToList(); if(items.Count==0){scale.ScaleX=scale.ScaleY=1;translation.X=viewport.ActualWidth/2;translation.Y=viewport.ActualHeight/2;return;} var rect = BoardGeometry.Bounds(items.Select(RectFor)); ZoomAt(Math.Min(1,Math.Min((viewport.ActualWidth-60)/(rect.Width+40),(viewport.ActualHeight-60)/(rect.Height+40))),Center(rect)); translation.X=viewport.ActualWidth/2-(rect.X+rect.Width/2)*scale.ScaleX;translation.Y=viewport.ActualHeight/2-(rect.Y+rect.Height/2)*scale.ScaleY; }
     void Remove() { foreach (var item in selected.ToList()) board.Items.Remove(item); selected.Clear(); primary = null; Reload(); Changed(); }
-    void Changed() { if (!gesture) history.Record(); dirty = true; timer.Stop(); timer.Start(); UpdateHistoryButtons(); store.NotifyBoardChanged(this); }
+    void Changed() { if (!gesture) history.Record(); dirty = true; timer.Stop(); timer.Start(); UpdateHistoryButtons(); UpdateGroupHandles(); store.NotifyBoardChanged(this); }
     bool Save() { if (!dirty) return true; try { store.Save(); dirty = false; return true; } catch (Exception ex) { MessageBox.Show("白板保存失败：" + ex.Message); return false; } }
     public bool Flush() { timer.Stop(); return Save(); }
     public void Dispose() { if (disposed) return; Flush(); disposed = true; store.BoardChanged -= OnBoardChanged; foreach (var player in players.Values) player.Dispose(); players.Clear(); nodes.Clear(); }

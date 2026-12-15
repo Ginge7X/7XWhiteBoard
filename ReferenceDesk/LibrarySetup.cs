@@ -7,6 +7,7 @@ using Microsoft.Win32;
 namespace ReferenceDesk;
 public sealed class LibrarySettings
 {
+    public List<LibraryEntry> Libraries { get; set; } = [];
     public string Path { get; set; } = "";
     public string Mode { get; set; } = "Copy";
     public static string SettingsFile => System.IO.Path.Combine(AppPaths.BaseDirectory, "ReferenceDesk.settings.json");
@@ -14,15 +15,22 @@ public sealed class LibrarySettings
     public string FullPath => System.IO.Path.GetFullPath(Path, AppPaths.BaseDirectory);
     public void Save()
     {
-        var relative = System.IO.Path.GetRelativePath(AppPaths.BaseDirectory, FullPath);
+        var relative = Path.Length == 0 ? "" : System.IO.Path.GetRelativePath(AppPaths.BaseDirectory, FullPath);
         if (!relative.StartsWith("..")) Path = relative;
-        File.WriteAllText(SettingsFile, JsonSerializer.Serialize(this));
+        string temp = SettingsFile + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(this));
+        File.Move(temp, SettingsFile, true);
     }
     public static LibrarySettings? Load()
     {
         try { return File.Exists(SettingsFile) ? JsonSerializer.Deserialize<LibrarySettings>(File.ReadAllText(SettingsFile)) : null; }
         catch { return null; }
     }
+}
+public sealed record LibraryEntry(string Name, string Path, string Mode)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string FullPath => System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(Path, AppPaths.BaseDirectory));
 }
 public sealed class LibrarySetup : Window
 {

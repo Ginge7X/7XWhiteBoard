@@ -70,6 +70,19 @@ public sealed class LibraryStore : IDisposable
     public event Action<object?>? BoardChanged;
     public event Action? AssetsChanged;
     public void NotifyAssetsChanged() => AssetsChanged?.Invoke();
+    public void SetFavorite(IReadOnlyList<Asset> assets, bool value)
+    {
+        var previous = assets.Select(asset => asset.Favorite).ToArray();
+        for (int i = 0; i < assets.Count; i++) assets[i].Favorite = value;
+        try { Save(); }
+        catch (Exception ex)
+        {
+            for (int i = 0; i < assets.Count; i++) assets[i].Favorite = previous[i];
+            System.Windows.MessageBox.Show("收藏保存失败。\n" + ex.Message);
+            return;
+        }
+        NotifyAssetsChanged();
+    }
     public void NotifyBoardChanged(object? sender) => BoardChanged?.Invoke(sender);
     public string Root { get; }
     public LibraryData Data { get; private set; }

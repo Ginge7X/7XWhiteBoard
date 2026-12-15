@@ -36,7 +36,7 @@ public sealed partial class MainWindow : Window
     public MainWindow(LibraryStore store)
     {
         this.store = store;
-        Title = "ReferenceDesk · " + Path.GetFileName(store.Root) + " · 0.5.0";
+        Title = "ReferenceDesk · " + Path.GetFileName(store.Root) + " · 0.5.1";
         Width = Math.Min(1550, SystemParameters.WorkArea.Width - 40); Height = Math.Min(930, SystemParameters.WorkArea.Height - 40); MinWidth = 1050; MinHeight = 640;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var root = new DockPanel(); Content = root;
@@ -44,7 +44,6 @@ public sealed partial class MainWindow : Window
         header.Children.Add(new TextBlock { Text = "R·   Reference Desk", FontSize = 18, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 20, 0) });
         var actions = new StackPanel { Orientation = Orientation.Horizontal }; DockPanel.SetDock(actions, Dock.Right); header.Children.Add(actions);
         actions.Children.Add(Button("关于", (_, _) => ShowAbout()));
-        actions.Children.Add(Button("切换素材库", (_, _) => SwitchLibrary()));
         actions.Children.Add(Button("导入文件夹", (_, _) => { var d = new OpenFolderDialog(); if (d.ShowDialog() == true) _ = ImportPaths([d.FolderName]); }));
         var importButton = Button("＋ 导入素材", (_, _) => ImportPicker()); importButton.Background = Brush("#BACA9A"); importButton.Foreground = Brush("#192119"); actions.Children.Add(importButton);
         header.Children.Add(new TextBlock { Text = "本地创作空间  /  图片 · 视频 · 白板", Foreground = Brush("#849183"), VerticalAlignment = VerticalAlignment.Center });
@@ -55,7 +54,7 @@ public sealed partial class MainWindow : Window
         foreach (int column in new[] { 1, 3, 5 }) Put(new GridSplitter(), column);
         var nav = new StackPanel { Margin = new Thickness(8), Background = Brush("#191F20") };
         Put(new ScrollViewer { Content = nav, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, 0);
-        nav.Children.Add(new TextBlock { Text = "我的素材库", FontSize = 17, Margin = new Thickness(8, 10, 8, 4) });
+        nav.Children.Add(libraryButton); ConfigureLibraries();
         nav.Children.Add(new TextBlock { Text = store.Data.StorageMode == "Link" ? "引用原文件 · 路径不会迁移" : "复制入库 · 原素材保留", Foreground = Brush("#899684"), Margin = new Thickness(8, 0, 0, 12) });
         foreach (var mode in new[] { "全部素材", "图片", "视频", "★ 收藏", "未分类", "离线文件", "垃圾桶" }) nav.Children.Add(Button(mode, (_, _) => { SelectNavigation(mode); }));
         nav.Children.Add(Label("创作白板")); nav.Children.Add(boardList);
@@ -279,26 +278,18 @@ public sealed partial class MainWindow : Window
         }
         window.Present(maximize);
     }
-    void SwitchLibrary()
-    {
-        if (importing || !Persist()) return;
-        if (MessageBox.Show(this, "保存并关闭当前素材库，重新选择库路径？", "切换素材库", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-        var executable = Environment.ProcessPath;
-        Close();
-        if (!IsVisible && executable != null) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable, "--choose-library") { UseShellExecute = true });
-    }
     void ShowAbout()
     {
         using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("ReferenceDesk.THIRD-PARTY-NOTICES.txt");
         using var reader = new StreamReader(stream!);
-        var text = "ReferenceDesk 0.5.0 · Windows x64\n本地参考素材库与悬浮白板\n\n第三方组件许可\n\n" + reader.ReadToEnd();
+        var text = "ReferenceDesk 0.5.1 · Windows x64\n本地参考素材库与悬浮白板\n\n第三方组件许可\n\n" + reader.ReadToEnd();
         new Window { Owner = this, Title = "关于 ReferenceDesk · 开源许可", Width = 760, Height = 580, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new TextBox { Text = text, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(16) } }.ShowDialog();
     }
-    public static string? Prompt(string title, string label)
+    public static string? Prompt(string title, string label, string initial = "")
     {
         var dialog = new Window { Title = title, Width = 380, Height = 180, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterScreen };
-        var panel = new StackPanel { Margin = new Thickness(12) }; var input = new TextBox();
+        var panel = new StackPanel { Margin = new Thickness(12) }; var input = new TextBox { Text = initial };
         panel.Children.Add(new TextBlock { Text = label }); panel.Children.Add(input);
         var ok = Button("确定", (_, _) => dialog.DialogResult = true); ok.IsDefault = true; panel.Children.Add(ok); dialog.Content = panel; dialog.Loaded += (_, _) => input.Focus();
         return dialog.ShowDialog() == true ? input.Text.Trim() : null;

@@ -12,9 +12,30 @@ public sealed partial class BoardView
     void ConfigureActions(WrapPanel bar)
     {
         bar.Children.Insert(0,undo);bar.Children.Insert(1,redo);undo.Click+=(_,_)=>Undo();redo.Click+=(_,_)=>Redo();
-        var export=MainWindow.Button("拖出文件",(_,_)=>{});export.ToolTip="按住并拖到微信或支持文件的应用（实际原文件）";
-        Point dragPoint=new();export.PreviewMouseLeftButtonDown+=(_,e)=>dragPoint=e.GetPosition(export);
-        export.MouseMove+=(_,e)=>{if(e.LeftButton==MouseButtonState.Pressed&&(e.GetPosition(export)-dragPoint).Length>6)DragFiles(export);};bar.Children.Add(export);
+        var export = new Border
+        {
+            Padding = new Thickness(9, 6, 9, 6), Margin = new Thickness(4), CornerRadius = new CornerRadius(4),
+            Background = BrushFor("#303B36"), Cursor = Cursors.Hand,
+            Child = new TextBlock { Text = "↗ 按住拖出原文件", IsHitTestVisible = false },
+            ToolTip = "选中素材后，从这里按住左键拖到目标应用"
+        };
+        Point dragStart = default;
+        export.MouseLeftButtonDown += (_, e) =>
+        {
+            if (!SelectedMedia().Any(asset => File.Exists(store.PathFor(asset)))) return;
+            dragStart = e.GetPosition(export);
+            export.CaptureMouse();
+            e.Handled = true;
+        };
+        export.MouseMove += (_, e) =>
+        {
+            if (!export.IsMouseCaptured || e.LeftButton != MouseButtonState.Pressed ||
+                (e.GetPosition(export) - dragStart).Length < 6) return;
+            export.ReleaseMouseCapture();
+            DragFiles(export);
+        };
+        export.MouseLeftButtonUp += (_, _) => { if (export.IsMouseCaptured) export.ReleaseMouseCapture(); };
+        bar.Children.Add(export);
         viewport.PreviewMouseRightButtonDown+=(_,_)=>contextPoint=Mouse.GetPosition(canvas);
         PreviewKeyDown+=async(_,e)=>
         {
@@ -26,6 +47,7 @@ public sealed partial class BoardView
             if(e.Key==Key.V){e.Handled=true;await PasteClipboard();}
         };
         UpdateHistoryButtons();
+        CreateGroupHandles();
     }
     void UpdateHistoryButtons(){if(history==null)return;undo.IsEnabled=history.CanUndo;redo.IsEnabled=history.CanRedo;}
     public void Undo(){if(history.Undo()){selected.Clear();primary=null;Reload();Changed();}}
@@ -41,6 +63,12 @@ public sealed partial class BoardView
         Add("自动拼图为新图片（保留原项）",()=>CreateCollage(true),selected.Count>0);
         Add("复制选中项为组合图片   Ctrl+C",CopySelection,selected.Count>0);
         Add("复制选中原文件",()=>{try{Clipboard.SetDataObject(MediaTransfer.FileData(store,SelectedMedia()),true);}catch(Exception ex){MessageBox.Show(ex.Message);}},selected.Count>0);
+        var media = SelectedMedia().DistinctBy(asset => asset.Id).ToList();
+        if (media.Count > 0)
+        {
+            bool add = media.Any(asset => !asset.Favorite);
+            Add(add ? "加入收藏" : "取消收藏", () => store.SetFavorite(media, add));
+        }
         Add("粘贴图片 / 文件   Ctrl+V",()=>_ = PasteClipboard());
     }
     IEnumerable<Asset> SelectedMedia()=>board.Items.Where(selected.Contains).Select(i=>store.Data.Assets.FirstOrDefault(a=>a.Id==i.AssetId)).OfType<Asset>();

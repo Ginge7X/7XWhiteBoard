@@ -80,6 +80,7 @@ public sealed partial class MainWindow
         {
             var menu = new ContextMenu(); menu.Items.Add(Menu("全选   Ctrl+A", () => assets.SelectAll()));
             menu.Items.Add(Menu("复制原文件   Ctrl+C", () => { try { Clipboard.SetDataObject(MediaTransfer.FileData(store,SelectedAssets()),true); } catch(Exception ex) { MessageBox.Show(this,ex.Message); } }));
+            AddFavoriteMenu(menu, SelectedAssets());
             if (filterMode == "垃圾桶") { menu.Items.Add(Menu("恢复选中素材", RestoreSelected)); menu.Items.Add(Menu("永久移除选中登记（文件保留）", RemoveSelected)); }
             else { menu.Items.Add(Menu("编辑 / 批量重命名与分类标签", EditSelected)); menu.Items.Add(Menu("加入当前白板", () => embedded?.AddAssets(SelectedAssets().Select(a => a.Id)))); menu.Items.Add(Menu("移入垃圾桶", RemoveSelected)); }
             assets.ContextMenu = menu;
@@ -181,7 +182,7 @@ public sealed partial class MainWindow
         var panel = new StackPanel(); panel.Children.Add(new TextBlock { Text = "按画面颜色筛选", Foreground = Brushes.DarkSeaGreen, Margin = new Thickness(8, 10, 8, 4) });
         var row = new WrapPanel { Margin = new Thickness(4) };
         row.Children.Add(Button("全部", (_, _) => { colorFilter = ""; RefreshAssets(); }));
-        row.Children.Add(Button("调色盘…", (_, _) => { var picker = new ColorPicker(colorFilter) { Owner = this }; if (picker.ShowDialog() == true) { colorFilter = picker.SelectedHex; RefreshAssets(); } }));
+        row.Children.Add(Button("调色盘…", (_, _) => ShowLivePalette()));
         foreach (var color in ColorIndex.Palette)
         {
             var button = Button("", (_, _) => { colorFilter = colorFilter == color.Name ? "" : color.Name; RefreshAssets(); });
@@ -189,6 +190,36 @@ public sealed partial class MainWindow
             button.Width = 22; button.Height = 22; button.Padding = new Thickness(0); button.Margin = new Thickness(3); button.Background = Brush(color.Hex); button.ToolTip = color.Name; colorButtons.Add(color.Name, button); row.Children.Add(button);
         }
         panel.Children.Add(row); return panel;
+    }
+    void ShowLivePalette()
+    {
+        var picker = new ColorPicker(colorFilter) { Owner = this, WindowStartupLocation = WindowStartupLocation.Manual };
+        picker.Left = Math.Max(SystemParameters.WorkArea.Left, Left + ActualWidth - picker.Width);
+        picker.Top = Top + 45;
+        string original = colorFilter, pending = colorFilter;
+        var update = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(55) };
+        void Apply(string color)
+        {
+            if (colorFilter == color) return;
+            colorFilter = color;
+            RefreshAssets();
+        }
+        update.Tick += (_, _) => { update.Stop(); Apply(pending); };
+        picker.ColorChanged += color => { pending = color; if (!update.IsEnabled) update.Start(); };
+        bool apply = picker.ShowDialog() == true;
+        update.Stop();
+        Apply(apply ? picker.SelectedHex : original);
+    }
+
+    void AddFavoriteMenu(ContextMenu menu, List<Asset> items)
+    {
+        var live = items.Where(a => a.DeletedAt == null).ToList();
+        if (live.Count == 0) return;
+        bool add = live.Any(a => !a.Favorite);
+        menu.Items.Add(Menu(add ? "加入收藏" : "取消收藏", () =>
+        {
+            store.SetFavorite(live, add);
+        }));
     }
     async Task RebuildColors()
     {

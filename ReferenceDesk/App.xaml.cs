@@ -3,9 +3,45 @@ using System.Windows;
 namespace ReferenceDesk;
 public partial class App : Application
 {
-    System.Threading.Mutex? instance;
-    bool ownsInstance;
     LibraryStore? store;
+    internal LibrarySettings? Settings { get; private set; }
+    internal bool OpenLibrary(MainWindow current, LibraryEntry entry, List<LibraryEntry> entries)
+    {
+        LibraryStore? next = null;
+        var oldSettings = Settings;
+        try
+        {
+            next = new LibraryStore(entry.FullPath, entry.Mode);
+            next.Save();
+            var settings = new LibrarySettings { Path = entry.FullPath, Mode = next.Data.StorageMode, Libraries = entries };
+            settings.Save();
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            current.Close();
+            if (current.IsVisible)
+            {
+                oldSettings?.Save();
+                return false;
+            }
+            store?.Dispose();
+            store = next;
+            next = null;
+            Settings = settings;
+            MainWindow = new MainWindow(store);
+            MainWindow.Show();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("无法切换素材库。\n" + ex.Message);
+            if (!current.IsVisible) Shutdown(1);
+            return false;
+        }
+        finally
+        {
+            next?.Dispose();
+            ShutdownMode = ShutdownMode.OnMainWindowClose;
+        }
+    }
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -51,19 +87,21 @@ public partial class App : Application
                 MainWindow = new MainWindow(store); ShutdownMode = ShutdownMode.OnMainWindowClose; MainWindow.Show(); return;
             }
             var settings = e.Args.Contains("--choose-library") ? null : LibrarySettings.Load();
-            if (settings == null || !System.IO.Directory.Exists(settings.FullPath))
+            if (settings == null || string.IsNullOrWhiteSpace(settings.Path) || !System.IO.Directory.Exists(settings.FullPath))
             {
                 var setup = new LibrarySetup();
                 if (setup.ShowDialog() != true || setup.Settings == null) { Shutdown(); return; }
+                setup.Settings.Libraries = settings?.Libraries ?? [];
                 settings = setup.Settings;
             }
-            var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(settings.FullPath.ToUpperInvariant())));
-            instance = new System.Threading.Mutex(true, "Local\\ReferenceDesk-" + key, out ownsInstance);
-            if (!ownsInstance) { MessageBox.Show("此便携目录的 ReferenceDesk 已在运行，请从任务栏打开。", "ReferenceDesk"); Shutdown(); return; }
             store = new LibraryStore(settings.FullPath, settings.Mode);
             store.Save();
             settings.Mode = store.Data.StorageMode;
+            var root = System.IO.Path.TrimEndingDirectorySeparator(settings.FullPath);
+            if (!settings.Libraries.Any(e => e.FullPath.Equals(root, StringComparison.OrdinalIgnoreCase)))
+                settings.Libraries.Add(new(System.IO.Path.GetFileName(root) is { Length: > 0 } name ? name : root, root, settings.Mode));
             settings.Save();
+            Settings = settings;
             MainWindow = new MainWindow(store);
             ShutdownMode = ShutdownMode.OnMainWindowClose;
             MainWindow.Show();
@@ -76,9 +114,7 @@ public partial class App : Application
     }
     protected override void OnExit(ExitEventArgs e)
     {
-        if (ownsInstance) instance?.ReleaseMutex();
         store?.Dispose();
-        instance?.Dispose();
         base.OnExit(e);
     }
 }
