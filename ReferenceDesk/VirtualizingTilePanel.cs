@@ -51,6 +51,21 @@ public sealed class VirtualizingTilePanel : VirtualizingPanel, IScrollInfo
     public double ExtentWidth => extent.Width; public double ExtentHeight => extent.Height;
     public double ViewportWidth => viewport.Width; public double ViewportHeight => viewport.Height;
     public double HorizontalOffset => 0; public double VerticalOffset => offset;
+    public Rect TileBounds(int index) => new(index % columns * TileWidth, index / columns * TileHeight, TileWidth, TileHeight);
+    public IEnumerable<int> TilesIntersecting(Rect bounds, int count)
+    {
+        if (count == 0 || bounds.Right < 0 || bounds.Bottom < 0 || bounds.Left > ViewportWidth) yield break;
+        int firstCol = Math.Clamp((int)Math.Floor(bounds.Left / TileWidth), 0, columns - 1);
+        int lastCol = Math.Clamp((int)Math.Floor(bounds.Right / TileWidth), 0, columns - 1);
+        int firstRow = Math.Max(0, (int)Math.Floor(bounds.Top / TileHeight));
+        int lastRow = Math.Min((count - 1) / columns, (int)Math.Floor(bounds.Bottom / TileHeight));
+        for (int row = firstRow; row <= lastRow; row++)
+            for (int col = firstCol; col <= lastCol; col++)
+            {
+                int index = row * columns + col;
+                if (index < count && bounds.IntersectsWith(TileBounds(index))) yield return index;
+            }
+    }
     public ScrollViewer? ScrollOwner { get; set; }
     public void SetVerticalOffset(double value) { double next = Math.Clamp(value, 0, Math.Max(0, ExtentHeight - ViewportHeight)); if (Math.Abs(offset - next) < .01) return; offset = next; ScrollOwner?.InvalidateScrollInfo(); InvalidateMeasure(); }
     public void SetHorizontalOffset(double value) { }

@@ -23,13 +23,25 @@ public sealed class GifImage : Image, IDisposable
         {
             var decoded = await Task.Run(() =>
             {
-                using var stream = File.OpenRead(path); var decoder = new GifBitmapDecoder(stream, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad); var list = new List<(BitmapSource, int)>();
+                using var stream = File.OpenRead(path);
+                var decoder = new GifBitmapDecoder(stream, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None);
+                var list = new List<(BitmapSource, int)>();
+                int count = Math.Min(decoder.Frames.Count, 240);
+                double budgetPerFrame = (24d * 1024 * 1024) / Math.Max(1, count);
                 foreach (var frame in decoder.Frames.Take(240))
                 {
+                    if (version != Volatile.Read(ref generation)) break;
                     int delay = 100; try { if (frame.Metadata is BitmapMetadata metadata && metadata.GetQuery("/grctlext/Delay") is ushort ticks) delay = Math.Max(20, ticks * 10); } catch { }
                     BitmapSource image = frame;
-                    if (image.PixelWidth > width) { var ratio = width / (double)image.PixelWidth; image = new TransformedBitmap(image, new System.Windows.Media.ScaleTransform(ratio, ratio)); }
-                    image.Freeze(); list.Add((image, delay));
+                    double ratio = Math.Min(1, Math.Min(width / (double)Math.Max(image.PixelWidth, image.PixelHeight), Math.Sqrt(budgetPerFrame / ((double)image.PixelWidth * image.PixelHeight * 4))));
+                    if (ratio < 1) image = new TransformedBitmap(image, new System.Windows.Media.ScaleTransform(ratio, ratio));
+                    var formatted = new FormatConvertedBitmap(image, System.Windows.Media.PixelFormats.Pbgra32, null, 0);
+                    int stride = formatted.PixelWidth * 4;
+                    var pixels = new byte[stride * formatted.PixelHeight];
+                    formatted.CopyPixels(pixels, stride, 0);
+                    var frameImage = BitmapSource.Create(formatted.PixelWidth, formatted.PixelHeight, 96, 96, formatted.Format, null, pixels, stride);
+                    frameImage.Freeze();
+                    list.Add((frameImage, delay));
                 }
                 return list;
             });

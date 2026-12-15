@@ -106,6 +106,7 @@ public sealed partial class MainWindow
             var menu = new ContextMenu(); menu.Items.Add(Menu("全选   Ctrl+A", () => assets.SelectAll()));
             menu.Items.Add(Menu("复制原文件   Ctrl+C", () => { try { Clipboard.SetDataObject(MediaTransfer.FileData(store,SelectedAssets()),true); } catch(Exception ex) { DeskDialog.Show(this,ex.Message); } }));
             AddFavoriteMenu(menu, SelectedAssets());
+            AddAssetCommands(menu, SelectedAssets());
             if (SelectedAssets().Any(a => a.BoardMedia && !a.CollectedFromBoard && a.DeletedAt == null))
                 menu.Items.Add(Menu("收集到当前素材库", () => CollectBoardMedia(SelectedAssets())));
             if (filterMode == "垃圾桶") { menu.Items.Add(Menu("恢复选中素材", RestoreSelected)); menu.Items.Add(Menu("永久移除选中登记（文件保留）", RemoveSelected)); }
@@ -224,9 +225,9 @@ public sealed partial class MainWindow
     void UpdateSelection()
     {
         if (rebuildingAssets) return;
-        var list = SelectedAssets(); selectionCount.Text = list.Count > 0 ? $"已选 {list.Count} 项 · F2 批量编辑 / 拖入分类或标签" : "Ctrl+A 全选 · Ctrl / Shift 多选 · 拖入分类、标签或白板";
+        var list = SelectedAssets(); selectionCount.Text = list.Count > 0 ? $"已选 {list.Count} 项 · F2 批量编辑 / 拖入分类或标签" : "从空白处拖动框选 · Ctrl / Shift 多选";
         if (list.Count == 1) { ShowDetails(list[0]); return; }
-        selectedAsset = null; preview.Source = null; keyframes.Children.Clear(); name.Clear(); category.Clear(); tags.Clear(); notes.Clear(); favorite.IsChecked = false;
+        selectedAsset = null; ReleaseDetailsPreview(); name.Clear(); category.Clear(); tags.Clear(); notes.Clear(); favorite.IsChecked = false;
         detailColors.Children.Clear();
         pathLinks.Children.Clear(); tagPicker.Set(AllTags(), "");
         info.Text = list.Count > 1 ? $"已选择 {list.Count} 项素材。点击“批量编辑”修改名称、分类、标签或备注。" : "请选择素材查看详情。";

@@ -70,6 +70,26 @@ public sealed partial class BoardView
         Add("添加文本…   T",()=>AddText(contextPoint));
         Add("添加便签…   N",()=>AddText(contextPoint, true));
         Add("编辑文字 / 字号 / 颜色…",()=>{if(primary?.IsText==true)EditText(primary);},primary?.IsText==true);
+        var textItems = Targets().Where(item => item.IsText).ToList();
+        if (textItems.Count > 0)
+        {
+            Add("调整文字颜色…", () =>
+            {
+                var picker = new ColorPicker(textItems[0].TextColor) { Owner = Window.GetWindow(this) };
+                if (picker.ShowDialog() != true) return;
+                foreach (var item in textItems) item.TextColor = picker.SelectedHex;
+                Reload(); Changed();
+            });
+            Add("调整字号…", () =>
+            {
+                string? value = MainWindow.Prompt("调整字号", "输入字号（8–160）", textItems[0].FontSize.ToString("0"));
+                if (value == null) return;
+                if (!double.TryParse(value, out var size) || !double.IsFinite(size) || size < 8 || size > 160)
+                { DeskDialog.Show("字号须在 8 至 160 之间。"); return; }
+                foreach (var item in textItems) { item.FontSize = size; FitText(item); }
+                Reload(); Changed();
+            });
+        }
         Add("移除便签背景色",()=>{foreach(var i in selected.Where(i=>i.IsText))i.BackgroundColor="Transparent";Reload();Changed();},selected.Any(i=>i.IsText));
         Add("自动紧密拼排 / 吸附在一起",()=>{BoardLayout.PackTight(Targets());Reload();Changed();},selected.Count>1);
         Add("自动拼图为新图片（保留原项）",()=>CreateCollage(true),selected.Count>0);

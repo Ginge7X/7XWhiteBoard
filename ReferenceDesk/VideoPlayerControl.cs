@@ -11,6 +11,9 @@ public sealed class VideoPlayerControl : UserControl, IDisposable
 {
     readonly MediaElement media = new() { LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Manual, Stretch = Stretch.Uniform, ScrubbingEnabled = true };
     readonly Image poster = new() { Stretch = Stretch.Uniform };
+    readonly Grid visual = new() { Background = Brushes.Black };
+    readonly LodPreview posterLod;
+    readonly string posterPath;
     readonly ScrubBar seek = new() { Margin = new Thickness(10, 4, 10, 8), IsEnabled = false, ToolTip = "拖动预览时间，松开跳转" };
     readonly TextBlock time = new() { FontSize = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5) };
     readonly Button play, mute;
@@ -32,8 +35,11 @@ public sealed class VideoPlayerControl : UserControl, IDisposable
         gesture = new SeekGesture(value => SeekTo(value));
         session.Register(this);
         var root = new Grid { ClipToBounds = true }; root.RowDefinitions.Add(new RowDefinition()); if (!hoverMode) root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); Content = root;
-        var visual = new Grid { Background = Brushes.Black }; visual.Children.Add(media); visual.Children.Add(poster); root.Children.Add(visual);
-        try { poster.Source = LibraryStore.LoadImage(store.PreviewPath(asset), 800); } catch { }
+        var clip = new Grid { ClipToBounds = true, Background = Brushes.Black };
+        visual.Children.Add(media); visual.Children.Add(poster); clip.Children.Add(visual); root.Children.Add(clip);
+        posterPath = store.PreviewPath(asset);
+        posterLod = new LodPreview(poster);
+        if (!hoverMode) Loaded += (_, _) => SetPosterPixels(768);
         controls = new StackPanel { Background = new SolidColorBrush(Color.FromArgb(240, 25, 32, 32)), VerticalAlignment = VerticalAlignment.Bottom }; Grid.SetRow(controls, hoverMode ? 0 : 1); root.Children.Add(controls);
         if (hoverMode)
         {
@@ -65,6 +71,12 @@ public sealed class VideoPlayerControl : UserControl, IDisposable
         time.Text = "点击 ▶ 播放";
     }
     double Duration => media.NaturalDuration.HasTimeSpan ? media.NaturalDuration.TimeSpan.TotalSeconds : 0;
+    internal Grid VideoSurface => visual;
+    internal void SetPosterPixels(double pixels)
+    {
+        if (pixels <= 0) posterLod.Release();
+        else posterLod.Show(posterPath, pixels);
+    }
     void ShowControls(bool show)
     {
         if (!hoverMode || disposed) return; hideTimer.Stop(); controls.IsHitTestVisible = show;
@@ -113,6 +125,6 @@ public sealed class VideoPlayerControl : UserControl, IDisposable
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true; gesture.Cancel(); keySeek.Stop(); hideTimer.Stop(); ticker.Stop(); session.Changed -= OnSession; session.Unregister(this); media.Close();
+        disposed = true; posterLod.Release(); gesture.Cancel(); keySeek.Stop(); hideTimer.Stop(); ticker.Stop(); session.Changed -= OnSession; session.Unregister(this); media.Close();
     }
 }

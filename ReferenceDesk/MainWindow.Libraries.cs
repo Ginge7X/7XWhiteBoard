@@ -34,7 +34,7 @@ public sealed partial class MainWindow
         string name = CurrentLibrary?.Name ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(store.Root));
         libraryButton.Content = new TextBlock { Text = name + "  ▾", TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 16 };
         libraryButton.ToolTip = name + "\n" + store.Root;
-        Title = "ReferenceDesk · " + name + " · 0.6.0";
+        Title = "ReferenceDesk · " + name + " · 0.7.0";
     }
 
     ContextMenu LibraryMenu(bool switcher)

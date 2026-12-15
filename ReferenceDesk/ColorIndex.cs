@@ -8,7 +8,7 @@ public static class ColorIndex
     {
         try
         {
-            var source = LibraryStore.LoadImage(store.PreviewPath(asset), 64);
+            var source = ImageLod.DecodeFile(store.PreviewPath(asset), 64);
             var image = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
             int stride = image.PixelWidth * 4; var pixels = new byte[stride * image.PixelHeight]; image.CopyPixels(pixels, stride, 0);
             var counts = new Dictionary<string, int>();

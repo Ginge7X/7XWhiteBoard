@@ -12,7 +12,11 @@ public sealed partial class MainWindow
     {
         if (e.ChangedButton != MouseButton.Left) return;
         dragStart = e.GetPosition(assets); pendingSingleItem = null; dragSelectionSnapshot = null; canDragAssets = false;
-        if (ItemsControl.ContainerFromElement(assets, e.OriginalSource as DependencyObject) is not ListBoxItem { Tag: Asset asset } item) return;
+        if (ItemsControl.ContainerFromElement(assets, e.OriginalSource as DependencyObject) is not ListBoxItem { Tag: Asset asset } item)
+        {
+            e.Handled = BeginAssetMarquee(e);
+            return;
+        }
         if (e.ClickCount == 2)
         {
             if (assets.IsMouseCaptured) assets.ReleaseMouseCapture();
@@ -39,6 +43,7 @@ public sealed partial class MainWindow
     }
     void AssetPointerUp(object sender, MouseButtonEventArgs e)
     {
+        if (EndAssetMarquee()) { e.Handled = true; return; }
         if (assets.IsMouseCaptured) assets.ReleaseMouseCapture(); canDragAssets = false; dragSelectionSnapshot = null;
         if (pendingSingleItem == null) return; assets.SelectedItems.Clear(); pendingSingleItem.IsSelected = true; pendingSingleItem = null; e.Handled = true;
     }
@@ -50,6 +55,7 @@ public sealed partial class MainWindow
     void SelectCategoryFilter(string value) { categoryFilter = value; filterMode = "全部素材"; colorFilter = ""; RefreshAssets(); }
     void ConfigureBrowsing()
     {
+        ConfigureMarquee();
         categories.PreviewMouseLeftButtonUp += (_, e) =>
         {
             if (ItemsControl.ContainerFromElement(categories, e.OriginalSource as DependencyObject) is ListBoxItem { Content: string value } && (categoryFilter != value || filterMode != "全部素材")) SelectCategoryFilter(value);
@@ -73,6 +79,14 @@ public sealed partial class MainWindow
         foreach (var tag in AllTags())
         {
             var item = new ComboBoxItem { Content = "# " + tag, Tag = tag, AllowDrop = true };
+            item.PreviewMouseRightButtonDown += (_, e) =>
+            {
+                e.Handled = true;
+                tagDrop.IsDropDownOpen = false;
+                tagDrop.ContextMenu = TagButton(tag).ContextMenu;
+                tagDrop.ContextMenu.PlacementTarget = tagDrop;
+                tagDrop.ContextMenu.IsOpen = true;
+            };
             item.DragOver += AcceptAssetDrag; item.Drop += (_, e) => DropOnTag(e, tag); tagDrop.Items.Add(item);
         }
         tagDrop.SelectedItem = tagDrop.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == tagFilter) ?? tagDrop.Items[0];

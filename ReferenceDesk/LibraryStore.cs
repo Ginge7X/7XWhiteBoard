@@ -73,6 +73,8 @@ public sealed class LibraryStore : IDisposable
     public BoardHistory History(Board board) { if (!histories.TryGetValue(board.Id, out var history)) histories[board.Id] = history = new(board); return history; }
     public event Action<object?>? BoardChanged;
     public event Action? AssetsChanged;
+    public event Action<HashSet<string>>? MediaChanged;
+    public void NotifyMediaChanged(IEnumerable<Asset> assets) => MediaChanged?.Invoke(assets.Select(asset => asset.Id).ToHashSet());
     public void NotifyAssetsChanged() => AssetsChanged?.Invoke();
     public void SetFavorite(IReadOnlyList<Asset> assets, bool value)
     {

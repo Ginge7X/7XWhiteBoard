@@ -94,6 +94,21 @@ internal static class SmokeTests
                     throw new Exception("Collected board media is missing from normal library");
             }
             report += "\nPASS: standalone board archive round trip into another library, native media bytes, text layout, and collect visibility.";
+            var portrait = Path.Combine(root, "lod-portrait.png");
+            var tall = BitmapSource.Create(1200, 4800, 96, 96, PixelFormats.Gray8, null, new byte[1200 * 4800], 1200);
+            MediaTransfer.WritePng(tall, portrait);
+            var smallLod = ImageLod.Load(portrait, ImageLod.Level(160), CancellationToken.None).GetAwaiter().GetResult();
+            var largeLod = ImageLod.Load(portrait, ImageLod.Level(1200), CancellationToken.None).GetAwaiter().GetResult();
+            if (smallLod?.PixelHeight != 192 || largeLod?.PixelHeight != 1536 ||
+                smallLod.PixelWidth != 48 || largeLod.PixelWidth != 384 || !largeLod.IsFrozen)
+                throw new Exception("Longest-edge LOD or background decode failed");
+            if (!ReferenceEquals(smallLod, ImageLod.Load(portrait, 192, CancellationToken.None).GetAwaiter().GetResult()))
+                throw new Exception("LOD cache did not reuse decoded image");
+            ImageLod.Invalidate(portrait);
+            if (ReferenceEquals(smallLod, ImageLod.Load(portrait, 192, CancellationToken.None).GetAwaiter().GetResult()) ||
+                ImageLod.Load(portrait, 4096, new CancellationToken(true)).GetAwaiter().GetResult() != null)
+                throw new Exception("LOD cache invalidation or queued cancellation failed");
+            report += "\nPASS: 4800-pixel portrait longest-edge LOD, frozen background results, cache reuse and invalidation, cancelled requests.";
             report+="\nPASS: v5 undo/redo and branching, negative canvas, gapless packing, collage PNG, native PNG/DIB/file clipboard payloads, outward real-file data, custom color distance.";
             if (sources != null)
             {

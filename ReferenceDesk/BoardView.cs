@@ -57,7 +57,7 @@ public sealed partial class BoardView : UserControl, IDisposable
         timer.Tick += (_, _) => { timer.Stop(); Save(); }; store.BoardChanged += OnBoardChanged;
         AllowDrop = true; DragOver += (_, e) => { e.Effects = e.Data.GetDataPresent("ReferenceDesk.Assets") || e.Data.GetDataPresent(DataFormats.FileDrop) || e.Data.GetDataPresent(DataFormats.Bitmap) || e.Data.GetDataPresent("PNG") ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
         Drop += async (_, e) => { var point = e.GetPosition(canvas); e.Handled = true; if (e.Data.GetData("ReferenceDesk.Assets") is string[] ids) AddAssets(ids, point); else await PasteData(e.Data, point); };
-        Reload(); history = store.History(board); ConfigureActions(bar); SetZoom(1); Loaded += (_, _) => Fit();
+        ConfigurePreviews(); Reload(); history = store.History(board); ConfigureActions(bar); SetZoom(1); Loaded += (_, _) => Fit();
     }
     void ToggleSnap(bool value) { if (board.SnapEnabled == value) return; board.SnapEnabled = value; ClearGuides(); Changed(); }
     IReadOnlyList<BoardItem> Targets() => board.Items.Where(i => nodes.ContainsKey(i) && selected.Contains(i)).ToList();
@@ -93,7 +93,7 @@ public sealed partial class BoardView : UserControl, IDisposable
     public void Reload()
     {
         if (disposed) return; var live = board.Items.Where(i => i.IsText || store.Data.Assets.Any(a => a.Id == i.AssetId && a.DeletedAt == null)).ToList();
-        foreach (var item in nodes.Keys.Except(live).ToList()) { canvas.Children.Remove(nodes[item]); nodes.Remove(item); selected.Remove(item); if (players.Remove(item, out var player)) player.Dispose(); }
+        foreach (var item in nodes.Keys.Except(live).ToList()) { RemoveNode(item); selected.Remove(item); }
         foreach (var item in live)
         {
             var asset = store.Data.Assets.FirstOrDefault(a => a.Id == item.AssetId);
@@ -104,6 +104,7 @@ public sealed partial class BoardView : UserControl, IDisposable
         }
         if (primary != null && !nodes.ContainsKey(primary)) primary = selected.LastOrDefault(); snapToggle.IsChecked = board.SnapEnabled; Highlight();
         UpdateHistoryButtons();
+        SchedulePreviews();
     }
     Border CreateNode(BoardItem item, Asset asset)
     {
@@ -114,10 +115,21 @@ public sealed partial class BoardView : UserControl, IDisposable
         if (asset.Kind == "Video") { var player = new VideoPlayerControl(store, asset, item.Playback, hoverControls: true); players.Add(item, player); media = player; if (item.Height <= 0) item.Height = item.Width * .5625 + 24; }
         else
         {
-            Image image = MediaKind.Of(asset) == "GIF" ? new GifImage(store.PathFor(asset), 1200) : new Image(); image.Stretch = Stretch.Fill; image.Cursor = Cursors.SizeAll;
-            if (image is GifImage animated) image.Loaded += (_, _) => animated.Activate();
-            try { image.Source = LibraryStore.LoadImage(store.PathFor(asset), 1600); if (item.Height <= 0) item.Height = Math.Clamp(item.Width * image.Source.Height / Math.Max(1, image.Source.Width) + 24, 84, 3000); } catch { if (item.Height <= 0) item.Height = 210; }
-            media = image; WireDrag(image, item, asset, node);
+            var image = new Image { Stretch = Stretch.Fill };
+            var surface = new Grid { Background = Brushes.Transparent, Cursor = Cursors.SizeAll };
+            surface.Children.Add(image);
+            picturePreviews[item] = new LodPreview(image);
+            pictureAssets[item] = asset;
+            if (item.Height <= 0) { item.Height = 210; pendingAspect.Add(item); }
+            if (MediaKind.Of(asset) == "GIF")
+            {
+                var animation = new GifImage(store.PathFor(asset), 768) { Stretch = Stretch.Fill, IsHitTestVisible = false };
+                surface.Children.Add(animation);
+                surface.MouseEnter += (_, _) => animation.Activate();
+                surface.MouseLeave += (_, _) => animation.Dispose();
+            }
+            media = surface;
+            WireDrag(surface, item, asset, node);
         }
         Grid.SetRow(media, 1); body.Children.Add(media); WireDrag(title, item, asset, node);
         AddHandle(body, item, node, ResizeEdges.Left, HorizontalAlignment.Left, VerticalAlignment.Stretch); AddHandle(body, item, node, ResizeEdges.Right, HorizontalAlignment.Right, VerticalAlignment.Stretch);
@@ -197,8 +209,8 @@ public sealed partial class BoardView : UserControl, IDisposable
     void ZoomAt(double value, Point anchor) { double next=Math.Clamp(value,.01,12), previous=scale.ScaleX; translation.X += anchor.X*(previous-next);translation.Y += anchor.Y*(previous-next);scale.ScaleX=scale.ScaleY=next;zoom.Text=$"{next:P0}"; UpdateGroupHandles(); }
     void Fit() { if (viewport.ActualWidth <= 0) return; var items = nodes.Keys.ToList(); if(items.Count==0){scale.ScaleX=scale.ScaleY=1;translation.X=viewport.ActualWidth/2;translation.Y=viewport.ActualHeight/2;return;} var rect = BoardGeometry.Bounds(items.Select(RectFor)); ZoomAt(Math.Min(1,Math.Min((viewport.ActualWidth-60)/(rect.Width+40),(viewport.ActualHeight-60)/(rect.Height+40))),Center(rect)); translation.X=viewport.ActualWidth/2-(rect.X+rect.Width/2)*scale.ScaleX;translation.Y=viewport.ActualHeight/2-(rect.Y+rect.Height/2)*scale.ScaleY; }
     void Remove() { foreach (var item in selected.ToList()) board.Items.Remove(item); selected.Clear(); primary = null; Reload(); Changed(); }
-    void Changed() { if (!gesture) history.Record(); dirty = true; timer.Stop(); timer.Start(); UpdateHistoryButtons(); UpdateGroupHandles(); store.NotifyBoardChanged(this); }
+    void Changed() { if (!gesture) history.Record(); dirty = true; timer.Stop(); timer.Start(); UpdateHistoryButtons(); UpdateGroupHandles(); SchedulePreviews(); store.NotifyBoardChanged(this); }
     bool Save() { if (!dirty) return true; try { store.Save(); dirty = false; return true; } catch (Exception ex) { DeskDialog.Show("白板保存失败：" + ex.Message); return false; } }
     public bool Flush() { timer.Stop(); return Save(); }
-    public void Dispose() { if (disposed) return; Flush(); disposed = true; store.BoardChanged -= OnBoardChanged; foreach (var player in players.Values) player.Dispose(); players.Clear(); nodes.Clear(); }
+    public void Dispose() { if (disposed) return; Flush(); disposed = true; ReleasePreviews(); store.BoardChanged -= OnBoardChanged; store.MediaChanged -= ReloadMedia; foreach (var item in nodes.Keys.ToArray()) RemoveNode(item); }
 }

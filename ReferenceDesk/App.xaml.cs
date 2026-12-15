@@ -23,6 +23,7 @@ public partial class App : Application
                 return false;
             }
             store?.Dispose();
+            ImageLod.Clear();
             store = next;
             next = null;
             Settings = settings;

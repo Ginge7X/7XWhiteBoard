@@ -12,6 +12,7 @@ public sealed partial class MainWindow : Window
     readonly TextBox search = new(), name = new(), category = new(), tags = new(), notes = new();
     readonly CheckBox favorite = new() { Content = "收藏素材" };
     readonly ListBox categories = new(), assets = new() { SelectionMode = SelectionMode.Extended };
+    readonly DataTemplate cardTemplate;
     readonly ListBox boardList = new() { DisplayMemberPath = "Name", MaxHeight = 190 };
     readonly ComboBox tagDrop = new() { MinHeight = 34 };
     readonly TagPicker tagPicker = new();
@@ -36,7 +37,7 @@ public sealed partial class MainWindow : Window
     public MainWindow(LibraryStore store)
     {
         this.store = store;
-        Title = "ReferenceDesk · " + Path.GetFileName(store.Root) + " · 0.6.0";
+        Title = "ReferenceDesk · " + Path.GetFileName(store.Root) + " · 0.7.0";
         Width = Math.Min(1550, SystemParameters.WorkArea.Width - 40); Height = Math.Min(930, SystemParameters.WorkArea.Height - 40); MinWidth = 1050; MinHeight = 640;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var root = new DockPanel(); Content = root;
@@ -74,12 +75,16 @@ public sealed partial class MainWindow : Window
         var slider = new Slider { Minimum = 100, Maximum = 240, Value = thumbWidth, Width = 100, Margin = new Thickness(10), ToolTip = "缩略图大小" };
         slider.ValueChanged += (_, _) => { thumbWidth = slider.Value; ConfigureTilePanel(); RefreshAssets(); }; listBar.Children.Add(slider); listTools.Children.Add(listBar);
         ConfigureTilePanel();
+        var cardFactory = new FrameworkElementFactory(typeof(AssetCardPresenter));
+        cardFactory.SetBinding(AssetCardPresenter.CardProperty, new System.Windows.Data.Binding());
+        cardTemplate = new DataTemplate { VisualTree = cardFactory };
         assets.SelectionChanged += (_, _) => UpdateSelection();
 
         assets.PreviewMouseDown += AssetPointerDown;
         assets.PreviewMouseLeftButtonUp += AssetPointerUp;
         assets.MouseMove += (_, e) =>
         {
+            if (UpdateAssetMarquee()) { e.Handled = true; return; }
             if (!canDragAssets || draggingAssets || e.LeftButton != MouseButtonState.Pressed || (e.GetPosition(assets) - dragStart).Length < 8 || assets.SelectedItems.Count == 0) return;
             var ids = dragSelectionSnapshot?.ToArray() ?? SelectedAssets().Select(a => a.Id).ToArray();
             if (dragSelectionSnapshot != null)
@@ -119,6 +124,7 @@ public sealed partial class MainWindow : Window
             if (embedded?.Flush() == false || !Persist()) { e.Cancel = true; return; }
             foreach (var window in openBoards.Values.ToArray()) { window.Close(); if (window.IsVisible) { e.Cancel = true; return; } }
             embedded?.Dispose();
+            ReleaseDetailsPreview();
         };
         ConfigureFeatures(); RefreshCategories(); RefreshBoards(); RefreshAssets();
     }
@@ -174,14 +180,16 @@ public sealed partial class MainWindow : Window
     List<Asset> SelectedAssets() => assets.SelectedItems.Cast<ListBoxItem>().Select(i => (Asset)i.Tag).ToList();
     void RefreshAssets()
     {
+        EndAssetMarquee();
         var selected = SelectedAssets().Select(a => a.Id).ToHashSet(); rebuildingAssets = true; assets.Items.Clear();
 
         var list = SortedAssets();
         foreach (var a in list)
         {
             if (!AssetQuery.Matches(store, a, filterMode, categoryFilter, tagFilter, colorFilter, search.Text)) continue;
-            var card = new AssetCard(store, a, thumbWidth);
-            var item = new ListBoxItem { Content = card, Tag = a }; assets.Items.Add(item); item.IsSelected = selected.Contains(a.Id);
+            var item = new ListBoxItem { Content = new AssetCardData(store, a, thumbWidth), ContentTemplate = cardTemplate, Tag = a };
+            assets.Items.Add(item);
+            item.IsSelected = selected.Contains(a.Id);
         }
         rebuildingAssets = false; UpdateSelection(); foreach (var pair in colorButtons) { pair.Value.BorderBrush = pair.Key == colorFilter ? Brushes.White : Brushes.Transparent; pair.Value.BorderThickness = new Thickness(2); }
         heading.Text = string.Join(" / ", new[] { categoryFilter, tagFilter.Length > 0 ? "# " + tagFilter : "", colorFilter }.Where(x => x.Length > 0)); if (heading.Text.Length == 0) heading.Text = filterMode;
@@ -195,16 +203,7 @@ public sealed partial class MainWindow : Window
         info.Text = $"{MediaKind.Of(asset)} · {asset.Size / 1024.0:N0} KB\n分类：{(asset.Category.Length > 0 ? asset.Category : "未分类")}\n标签：{asset.Tags}\n颜色：{string.Join("、", asset.Colors)}" + (asset.PreviewError.Length > 0 ? "\n" + asset.PreviewError : "");
         SetPathLinks(asset); tagPicker.Set(AllTags(), asset.Tags);
         if (asset.DurationSeconds is double seconds) info.AppendText("\n视频时长：" + TimeSpan.FromSeconds(Math.Min(seconds, 3155760000d)).ToString("g"));
-        try { preview.Source = LibraryStore.LoadImage(store.PreviewPath(asset)); } catch { preview.Source = null; }
-        keyframes.Children.Clear();
-        if (asset.Kind == "Video")
-        {
-            for (int i = 0; i < 3; i++)
-            {
-                var path = i == 0 ? store.PreviewPath(asset) : Path.Combine(store.Root, "Previews", asset.Id + $"-{i}.png");
-                try { keyframes.Children.Add(new Image { Source = LibraryStore.LoadImage(path, 160), Width = 65, Height = 50, Margin = new Thickness(3), ToolTip = new[] { "10%", "50%", "90%" }[i] + " 关键帧" }); } catch { }
-            }
-        }
+        LoadDetailsPreview(asset);
     }
     void SaveDetails()
     {
@@ -288,7 +287,7 @@ public sealed partial class MainWindow : Window
     {
         using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("ReferenceDesk.THIRD-PARTY-NOTICES.txt");
         using var reader = new StreamReader(stream!);
-        var text = "ReferenceDesk 0.6.0 · Windows x64\n本地参考素材库与悬浮白板\n\n第三方组件许可\n\n" + reader.ReadToEnd();
+        var text = "ReferenceDesk 0.7.0 · Windows x64\n本地参考素材库与悬浮白板\n\n第三方组件许可\n\n" + reader.ReadToEnd();
         new Window { Owner = this, Title = "关于 ReferenceDesk · 开源许可", Width = 760, Height = 580, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new TextBox { Text = text, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(16) } }.ShowDialog();
     }
