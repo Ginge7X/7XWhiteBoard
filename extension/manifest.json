@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "7X 白板采集器",
+  "version": "0.8.0",
+  "description": "长按并拖动网页图片，保存到 7X 素材库或当前白板。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlwFl17TxfNQXdMJym3rwdgF7p/toGFwb/fM1MfmOjOzqL2VYAaiPCf7j3xoyOmprNl/eObvYTpT2BlX26+GS1/w96aRTExcxnmEfWsk2Kpi1vIobHgUiefi26uMVCoMvQN6oggzVJSzRtaZv74aqxMbf+9NVwqmnl5X0Ucll304gpfIcG5wFLl/RNeN/PdxZsoSkKG0ZfXyydTFmYqbsVRvMGJQ4anB2O6iGtA56ljWUG0SEHKSg2W4wvrZw4ltTUXBzofkUgoho7IpFJ32qKz67WtsRu2m121kebIAmpB/fzbXOPJkpDqoIWmebd/GdYlRkJ/XWMNPXE2gRFIRtmQIDAQAB",
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "icons": {
+    "128": "001_7X_Whiteboard.png"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*/*",
+        "http://*/*"
+      ],
+      "js": [
+        "capture.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_start"
+    }
+  ]
+}

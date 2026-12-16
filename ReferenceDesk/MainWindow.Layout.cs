@@ -74,6 +74,7 @@ public sealed partial class MainWindow
         }
         Section("标签",(_,_)=>AddTag()); nav.Children.Add(tagDrop);
         nav.Children.Add(new Separator { Margin=new Thickness(0,16,0,6) });
+        nav.Children.Add(Button("浏览器采集",(_,_)=>BrowserBridge.Configure(this)));
         var footer=Row(34);
         Right(footer,Tool("info","关于 Reference Desk",(_,_)=>ShowAbout()));
         var open=Button("",(_,_)=>OpenFolder(System.IO.Path.Combine(store.Root,"library.json")));

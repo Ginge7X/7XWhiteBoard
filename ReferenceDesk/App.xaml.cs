@@ -4,6 +4,7 @@ namespace ReferenceDesk;
 public partial class App : Application
 {
     internal static System.Windows.Media.ImageSource BrandIcon { get; } = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/001_7X_Whiteboard.ico"));
+    readonly CancellationTokenSource bridgeStop=new();
     LibraryStore? store;
     internal LibrarySettings? Settings { get; private set; }
     internal bool OpenLibrary(MainWindow current, LibraryEntry entry, List<LibraryEntry> entries)
@@ -48,6 +49,10 @@ public partial class App : Application
     {
         base.OnStartup(e);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        if(e.Args.FirstOrDefault()==BrowserBridge.Origin){
+            try { await BrowserBridge.Forward(); } finally { Shutdown(); }
+            return;
+        }
         EventManager.RegisterClassHandler(typeof(Window), Window.LoadedEvent, new RoutedEventHandler(WindowTheme.Apply));
         try
         {
@@ -86,7 +91,7 @@ public partial class App : Application
                 if (clip != null && !store.Data.Boards[0].Items.Any(i => i.AssetId == clip.Id)) store.Data.Boards[0].Items.Add(new BoardItem { AssetId = clip.Id, X = 40, Y = 40, Width = 420 });
                 store.Save();
                 if (e.Args.Contains("--prepare")) { store.Dispose(); store = null; Shutdown(); return; }
-                MainWindow = new MainWindow(store); ShutdownMode = ShutdownMode.OnMainWindowClose; MainWindow.Show(); return;
+                MainWindow = new MainWindow(store); ShutdownMode = ShutdownMode.OnMainWindowClose; MainWindow.Show(); _=BrowserBridge.Listen(this,bridgeStop.Token); return;
             }
             var settings = e.Args.Contains("--choose-library") ? null : LibrarySettings.Load();
             var boardPath = e.Args.FirstOrDefault(arg => System.IO.Path.GetExtension(arg).Equals(BoardPackage.Extension, StringComparison.OrdinalIgnoreCase));
@@ -114,6 +119,7 @@ public partial class App : Application
             MainWindow = new MainWindow(store);
             ShutdownMode = ShutdownMode.OnMainWindowClose;
             MainWindow.Show();
+            _=BrowserBridge.Listen(this,bridgeStop.Token);
             if (boardPath != null) await ((MainWindow)MainWindow).OpenBoardFile(boardPath);
         }
         catch (Exception ex)
@@ -124,6 +130,7 @@ public partial class App : Application
     }
     protected override void OnExit(ExitEventArgs e)
     {
+        bridgeStop.Cancel();
         store?.Dispose();
         base.OnExit(e);
     }

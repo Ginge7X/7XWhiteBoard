@@ -2,7 +2,8 @@
   <img src="docs/001_7X_Whiteboard.png" width="80" alt="7X 图标">
   <h1>7X WhiteBoard</h1>
   <p><strong>把场景参考整理进素材库，把这一轮创作需要的画面留在手边。</strong></p>
-  <p>ReferenceDesk 0.7.2　·　Windows x64　·　单文件便携版</p>
+  <p>ReferenceDesk 0.8.0　·　Windows x64　·　安装版与便携版　·　Chrome / Edge</p>
+  <p><a href="https://github.com/Ginge7X/7XWhiteBoard/releases/latest"><strong>下载最新版</strong></a>　·　<a href="#浏览器采集">安装浏览器扩展</a></p>
   <p><a href="#快速开始">快速开始</a>　·　<a href="#素材库">素材库</a>　·　<a href="#悬浮白板">悬浮白板</a>　·　<a href="#共享白板">共享白板</a>　·　<a href="#快捷键">快捷键</a>　·　<a href="#构建与验证">构建与验证</a></p>
 </div>
 
@@ -10,7 +11,7 @@
 
 ## 快速开始
 
-1. **运行程序**　将 `ReferenceDesk-0.7.2-win-x64.exe` 放在可写文件夹，双击启动。便携版已包含 .NET 运行环境。若手头只有仓库源码，请先看[构建与验证](#构建与验证)。
+1. **运行程序**　在发行页下载 Setup 安装版，或将 `ReferenceDesk-0.8.0-Portable-x64.exe` 放在可写文件夹，双击启动。便携版已包含 .NET 运行环境。若手头只有仓库源码，请先看[构建与验证](#构建与验证)。
 2. **创建素材库**　在「打开或创建素材库」中选择文件夹。新建库时按下表选择存储方式，已有库沿用原设置。
 3. **导入参考**　点击「导入素材」，或把图片和视频拖入主窗口。已复制的图片可以用 <kbd>Ctrl</kbd> + <kbd>V</kbd> 粘贴。
 4. **搭建第一块白板**　点击「创作白板」旁的 **＋**，输入项目名。把几张缩略图拖到画布，框选后右键选择「排列」。
@@ -22,6 +23,38 @@
 | 仅引用原文件 | 素材留在原处，库中记录绝对路径 | 已有固定目录，希望节省磁盘空间 |
 
 > **备份时请复制整个库文件夹。** EXE 旁的 `ReferenceDesk.settings.json` 只保存库列表和路径等设置。引用模式还需单独备份外部原文件。
+
+## 浏览器采集
+
+![长按图片并拖动到当前白板的浮窗演示](docs/screenshots/004_Browser_Image_Collector.png)
+
+### 首次连接
+
+1. 在 [v0.8.0 发行页](https://github.com/Ginge7X/7XWhiteBoard/releases/tag/v0.8.0) 下载一个 Windows 桌面包和 **7X-Clipper-0.8.0-Chrome-Edge.zip**。先退出旧版并备份素材库。
+2. 启动新版桌面程序，打开库和目标白板。在左侧导航下方点击 **浏览器采集**，确认注册 Chrome 和 Edge 的本机通信组件。
+3. 将插件 ZIP 解压到固定目录。在 Chrome 打开 `chrome://extensions`，或在 Edge 打开 `edge://extensions`。启用 **开发者模式**，点 **加载已解压的扩展程序**，选择含 `manifest.json` 的文件夹。请保留该目录。
+4. 刷新已打开的网页。点击浏览器工具栏中的 **7X** 扩展，核对当前库名和白板名。
+
+### 从网页收图
+
+在 ArtStation、Pinterest 等网站上先点开想保存的图片，等大图加载好。**按住左键约 0.3 秒，再拖动约 10 像素**，滑到浮窗按钮上松开。也可以松开后在 5 秒内点击目标。按 `Esc` 取消，按住 `Alt` 开始拖动可跳过采集。
+
+| 目标 | 结果 |
+| --- | --- |
+| 存到素材库 | 在当前库的 Images 目录保存图片，新增素材带有「网页采集」标签，备注记录来源页面路径 |
+| 当前白板 | 先入库，再将图片放到主窗口选中的白板视野中央。已有的相同文件直接复用 |
+
+> 即使选用引用模式，网页采集也会将文件保存到库内。采集的是网页当前加载的图片，可能是缩略图。仅采集有权保存的内容。单张上限 24 MiB、1 亿像素。部分登录限制、防盗链、画布渲染或特殊编码会导致采集失败，可尝试打开原图或使用复制粘贴。
+
+<details>
+<summary>权限、断开连接和故障排查</summary>
+
+- 扩展需要在 HTTP 和 HTTPS 页面识别图片、读取所选图片并通过浏览器本机消息发送给桌面端。可在扩展设置中限制站点访问范围，图片 CDN 也可能需要访问权限。
+- 仅在选择目标后下载图片。下载请求不带站点 Cookie。采集内容通过当前 Windows 用户的命名管道传输，不需要开启网络监听端口。
+- 程序旁的 `7x-host.json` 和当前用户的浏览器注册项用于定位桌面程序。再次点击「浏览器采集」可断开。移动 EXE 或从便携版切换到安装版后，请重新连接。
+- 请只打开一个桌面实例。若状态异常，请退出多余实例、重新连接并刷新网页。扩展不在浏览器设置页、扩展商店等受限页面运行。
+
+</details>
 
 ## 素材库
 
@@ -106,9 +139,11 @@
 .\build-portable.ps1
 
 # 使用临时素材库运行自检
-Start-Process .\dist\ReferenceDesk-0.7.2-win-x64.exe -ArgumentList '--self-test' -Wait -WindowStyle Hidden
+Start-Process .\dist\ReferenceDesk-0.8.0-win-x64.exe -ArgumentList '--self-test' -Wait -WindowStyle Hidden
 Get-Content .\dist\self-test-result.txt
 ```
+
+运行 `./packaging/package.ps1 0.8.0` 可在 `dist/v0.8.0` 生成完整发行附件，安装包构建使用 Windows 自带的 .NET Framework 4.x C# 编译器。
 
 发布脚本会保留已有的同版本 EXE，重新构建前请先移走旧文件。程序首次启动会将运行组件解压到临时目录。发行文件、构建缓存及用户素材库均不随源码提交。
 
