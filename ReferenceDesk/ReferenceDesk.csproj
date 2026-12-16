@@ -5,9 +5,11 @@
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>0.7.1</Version>
+    <Version>0.7.2</Version>
+    <ApplicationIcon>001_7X_Whiteboard.ico</ApplicationIcon>
     <AssemblyName>ReferenceDesk</AssemblyName>
   </PropertyGroup>
   <ItemGroup><PackageReference Include="SkiaSharp" Version="3.119.1" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="THIRD-PARTY-NOTICES.txt" /></ItemGroup>
+  <ItemGroup><Resource Include="001_7X_Whiteboard.ico" /></ItemGroup>
 </Project>

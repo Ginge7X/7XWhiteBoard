@@ -3,6 +3,7 @@ using System.Windows;
 namespace ReferenceDesk;
 public partial class App : Application
 {
+    internal static System.Windows.Media.ImageSource BrandIcon { get; } = System.Windows.Media.Imaging.BitmapFrame.Create(new Uri("pack://application:,,,/001_7X_Whiteboard.ico"));
     LibraryStore? store;
     internal LibrarySettings? Settings { get; private set; }
     internal bool OpenLibrary(MainWindow current, LibraryEntry entry, List<LibraryEntry> entries)

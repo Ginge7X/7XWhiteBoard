@@ -38,7 +38,7 @@ public sealed partial class MainWindow : Window
     public MainWindow(LibraryStore store)
     {
         this.store = store;
-        Title = "ReferenceDesk · " + Path.GetFileName(store.Root) + " · 0.7.1";
+        Title = "ReferenceDesk · " + Path.GetFileName(store.Root) + " · 0.7.2";
         Width = Math.Min(1550, SystemParameters.WorkArea.Width - 40); Height = Math.Min(930, SystemParameters.WorkArea.Height - 40); MinWidth = 1050; MinHeight = 640;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var root = new DockPanel { Background=Brush("#232325") }; Content = root;
@@ -266,7 +266,7 @@ public sealed partial class MainWindow : Window
     {
         using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("ReferenceDesk.THIRD-PARTY-NOTICES.txt");
         using var reader = new StreamReader(stream!);
-        var text = "ReferenceDesk 0.7.1 · Windows x64\n本地参考素材库与悬浮白板\n\n第三方组件许可\n\n" + reader.ReadToEnd();
+        var text = "ReferenceDesk 0.7.2 · Windows x64\n本地参考素材库与悬浮白板\n\n第三方组件许可\n\n" + reader.ReadToEnd();
         new Window { Owner = this, Title = "关于 ReferenceDesk · 开源许可", Width = 760, Height = 580, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new TextBox { Text = text, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(16) } }.ShowDialog();
     }
